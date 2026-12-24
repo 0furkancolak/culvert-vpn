@@ -41,14 +41,15 @@ pub fn run_all(commands: &[SetupCommand]) -> Result<()> {
 }
 
 pub fn linux_commands(name: &str, config: &Config) -> Vec<SetupCommand> {
-    let address = config.interface.address;
+    let addresses = &config.interface.addresses;
     let mtu = config.interface.mtu.to_string();
-    let mut commands = vec![
-        SetupCommand::new("ip", &["address", "add", &address.to_string(), "dev", name]),
-        SetupCommand::new("ip", &["link", "set", "dev", name, "mtu", &mtu, "up"]),
-    ];
-    // Linux already routes the interface's own network to it, and refuses the same route twice.
-    let routes = config.allowed_networks().filter(|network| *network != address.network());
+    let assign = |net: &IpNet| SetupCommand::new("ip", &["address", "add", &net.to_string(), "dev", name]);
+    let mut commands: Vec<_> = addresses.iter().map(assign).collect();
+    commands.push(SetupCommand::new("ip", &["link", "set", "dev", name, "mtu", &mtu, "up"]));
+    // Linux already routes the interface's own networks to it, and refuses the same route twice.
+    let routes = config
+        .allowed_networks()
+        .filter(|network| addresses.iter().all(|address| address.network() != *network));
     commands.extend(routes.map(|network| {
         SetupCommand::new(
             "ip",
@@ -63,27 +64,27 @@ fn ip_version_option(network: IpNet) -> &'static str {
 }
 
 pub fn macos_commands(name: &str, config: &Config) -> Vec<SetupCommand> {
-    let address = config.interface.address;
-    let host = address.address().to_string();
     let mtu = config.interface.mtu.to_string();
-    let mut assign_address = vec![name, address_family(address)];
-    let address = address.to_string();
-    assign_address.push(&address);
-    if config.interface.address.address().is_ipv4() {
-        // utun is a point-to-point link, so IPv4 also needs a destination address.
-        assign_address.push(&host);
-    }
-    assign_address.push("alias");
-
-    let mut commands = vec![
-        SetupCommand::new("ifconfig", &assign_address),
-        SetupCommand::new("ifconfig", &[name, "mtu", &mtu, "up"]),
-    ];
+    let mut commands: Vec<_> =
+        config.interface.addresses.iter().map(|address| macos_assign_address(name, *address)).collect();
+    commands.push(SetupCommand::new("ifconfig", &[name, "mtu", &mtu, "up"]));
     commands.extend(config.allowed_networks().map(|network| {
         let family = format!("-{}", address_family(network));
         SetupCommand::new("route", &["-q", "-n", "add", &family, &network.to_string(), "-interface", name])
     }));
     commands
+}
+
+fn macos_assign_address(name: &str, address: IpNet) -> SetupCommand {
+    let host = address.address().to_string();
+    let with_prefix = address.to_string();
+    let mut arguments = vec![name, address_family(address), &with_prefix];
+    if address.address().is_ipv4() {
+        // utun is a point-to-point link, so IPv4 also needs a destination address.
+        arguments.push(&host);
+    }
+    arguments.push("alias");
+    SetupCommand::new("ifconfig", &arguments)
 }
 
 /// Asks macOS where packets for one address of an allowed network really go.

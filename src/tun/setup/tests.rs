@@ -99,3 +99,29 @@ fn route_that_bypasses_the_tunnel_is_refused() {
         assert_eq!(message, expected);
     }
 }
+
+#[test]
+fn both_address_families_are_assigned() {
+    let config = Config::parse(
+        "[interface]\nprivate_key_file = \"key\"\naddress = [\"10.7.0.1/24\", \"fd00::1/64\"]\n\
+         [[peer]]\npublic_key = \"hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=\"\n\
+         allowed_ips = [\"10.7.0.0/24\", \"fd00::/64\"]\n",
+    )
+    .unwrap();
+    assert_eq!(
+        lines(linux_commands("vpn0", &config)),
+        [
+            "ip address add 10.7.0.1/24 dev vpn0",
+            "ip address add fd00::1/64 dev vpn0",
+            "ip link set dev vpn0 mtu 1420 up",
+        ]
+    );
+    assert_eq!(
+        lines(macos_commands("utun7", &config))[..3],
+        [
+            "ifconfig utun7 inet 10.7.0.1/24 10.7.0.1 alias",
+            "ifconfig utun7 inet6 fd00::1/64 alias",
+            "ifconfig utun7 mtu 1420 up",
+        ]
+    );
+}

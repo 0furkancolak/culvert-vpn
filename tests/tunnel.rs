@@ -2,12 +2,13 @@
 
 mod support;
 
-use std::net::UdpSocket;
+use std::net::{Ipv6Addr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use culvert_vpn::config::PeerConfig;
 use culvert_vpn::keys;
 use culvert_vpn::routing::PeerId;
 use culvert_vpn::tunnel::{DropReason, Tunnel};
@@ -71,6 +72,25 @@ fn packets_travel_in_both_directions() {
     let (mut alice, mut bob) = alice_and_bob();
     deliver(&mut alice, &mut bob, &ipv4_packet(ALICE_IP, BOB_IP, b"hello"));
     deliver(&mut bob, &mut alice, &ipv4_packet(BOB_IP, ALICE_IP, b"hello back"));
+}
+
+#[test]
+fn both_address_families_travel_and_ipv6_sources_are_checked_too() {
+    let [alice_v6, bob_v6, stranger_v6] = ["fd00::1", "fd00::2", "fd00::99"].map(|ip| ip.parse().unwrap());
+    let with_ipv6 = |mut peer: PeerConfig, address: Ipv6Addr| {
+        peer.allowed_ips.push(address.to_string().parse().unwrap());
+        peer
+    };
+    let (alice_key, bob_key) = (keys::generate(), keys::generate());
+    let mut bob = Node::new(&bob_key, &[with_ipv6(peer(&alice_key, "10.7.0.1", None), alice_v6)]);
+    let bob_as_peer = with_ipv6(peer(&bob_key, "10.7.0.2", Some(bob.address)), bob_v6);
+    let mut alice = Node::new(&alice_key, &[bob_as_peer]);
+
+    deliver(&mut alice, &mut bob, &ipv4_packet(ALICE_IP, BOB_IP, b"over IPv4"));
+    alice.write(&ipv6_packet(stranger_v6, bob_v6, b"spoofed"));
+    deliver(&mut alice, &mut bob, &ipv6_packet(alice_v6, bob_v6, b"over IPv6"));
+    deliver(&mut bob, &mut alice, &ipv6_packet(bob_v6, alice_v6, b"answer"));
+    assert_eq!(bob.tunnel.dropped(DropReason::SourceNotAllowed), 1);
 }
 
 #[test]

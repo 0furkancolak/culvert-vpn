@@ -155,3 +155,38 @@ fn own_address_is_refused_as_an_allowed_ip() {
 fn wider_network_around_the_own_address_is_allowed() {
     Config::parse(&(interface("") + &peer(FIRST_KEY, "\"10.7.0.0/24\"", ""))).unwrap();
 }
+
+fn interface_with_addresses(addresses: &str) -> String {
+    interface("").replace("\"10.7.0.1/24\"", addresses)
+}
+
+#[test]
+fn one_address_of_each_family_is_accepted() {
+    let both = interface_with_addresses("[\"10.7.0.1/24\", \"fd00::1/64\"]");
+    let config = Config::parse(&(both + &peer(FIRST_KEY, "\"10.7.0.2\", \"fd00::2\"", ""))).unwrap();
+    let addresses: Vec<String> = config.interface.addresses.iter().map(IpNet::to_string).collect();
+    assert_eq!(addresses, ["10.7.0.1/24", "fd00::1/64"]);
+}
+
+#[test]
+fn unusable_address_lists_are_explained() {
+    for (addresses, expected) in [
+        ("[]", "at least one address"),
+        ("[\"10.7.0.1/24\", \"10.8.0.1/24\"]", "one IPv4 and one IPv6"),
+        ("[\"fd00::1/64\", \"fd01::1/64\"]", "one IPv4 and one IPv6"),
+        ("[\"10.7.0.1/24\", \"nonsense\"]", "invalid IP address"),
+        ("7", "an address such as 10.7.0.1/24"),
+    ] {
+        let message = error_of(&(interface_with_addresses(addresses) + &peer(FIRST_KEY, "\"10.9.0.2\"", "")));
+        assert!(message.contains(expected), "{addresses}: {message}");
+    }
+}
+
+#[test]
+fn both_own_addresses_are_refused_as_allowed_ips() {
+    let both = interface_with_addresses("[\"10.7.0.1/24\", \"fd00::1/64\"]");
+    for own_address in ["10.7.0.1", "fd00::1"] {
+        let message = error_of(&(both.clone() + &peer(FIRST_KEY, &format!("\"{own_address}\""), "")));
+        assert!(message.contains("this device's own address"), "{message}");
+    }
+}

@@ -1,7 +1,7 @@
 //! A tunnel whose TUN device is a socket pair, driven by hand over loopback UDP.
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::num::NonZeroU16;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixDatagram;
@@ -136,6 +136,20 @@ pub fn ipv4_packet(source: [u8; 4], destination: [u8; 4], payload: &[u8]) -> Vec
     packet.extend([0, 0, 0, 0, TIME_TO_LIVE, EXPERIMENTAL_PROTOCOL, 0, 0]);
     packet.extend(source);
     packet.extend(destination);
+    packet.extend(payload);
+    packet
+}
+
+/// An IPv6 packet without a next header.
+pub fn ipv6_packet(source: Ipv6Addr, destination: Ipv6Addr, payload: &[u8]) -> Vec<u8> {
+    const VERSION: u8 = 0x60;
+    const NO_NEXT_HEADER: u8 = 59;
+    const HOP_LIMIT: u8 = 64;
+    let mut packet = vec![VERSION, 0, 0, 0];
+    packet.extend(u16::try_from(payload.len()).unwrap().to_be_bytes());
+    packet.extend([NO_NEXT_HEADER, HOP_LIMIT]);
+    packet.extend(source.octets());
+    packet.extend(destination.octets());
     packet.extend(payload);
     packet
 }

@@ -12,6 +12,8 @@ use serde::{Deserialize, Deserializer};
 use crate::ip_net::IpNet;
 use crate::keys::{deserialize_public_key, short_name};
 
+mod addresses;
+
 const MAX_CONFIG_SIZE: u64 = 64 * 1024;
 const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 51820);
 const DEFAULT_MTU: u16 = 1420;
@@ -32,7 +34,8 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct InterfaceConfig {
     pub private_key_file: PathBuf,
-    pub address: IpNet,
+    #[serde(rename = "address", deserialize_with = "addresses::deserialize")]
+    pub addresses: Vec<IpNet>,
     #[serde(default = "default_listen", deserialize_with = "deserialize_socket_address")]
     pub listen: SocketAddr,
     #[serde(default = "default_mtu")]
@@ -127,17 +130,23 @@ impl Config {
             peer.allowed_ips.iter().all(|net| net.prefix() > 0),
             "routing all traffic (a /0 network) is not supported"
         );
-        let own_address = IpNet::host(self.interface.address.address());
-        ensure!(
-            !peer.allowed_ips.contains(&own_address),
-            "allowed_ips contains {own_address}, which is this device's own address, \
-             write the peer's address instead"
-        );
+        self.reject_own_addresses(peer)?;
         ensure!(
             peer.keepalive_seconds.is_none() || peer.endpoint.is_some(),
             "keepalive_seconds needs an endpoint"
         );
         peer.endpoint.map_or(Ok(()), |endpoint| self.validate_endpoint(endpoint))
+    }
+
+    fn reject_own_addresses(&self, peer: &PeerConfig) -> Result<()> {
+        for own_address in self.interface.addresses.iter().map(|net| IpNet::host(net.address())) {
+            ensure!(
+                !peer.allowed_ips.contains(&own_address),
+                "allowed_ips contains {own_address}, which is this device's own address, \
+                 write the peer's address instead"
+            );
+        }
+        Ok(())
     }
 
     fn validate_endpoint(&self, endpoint: SocketAddr) -> Result<()> {
@@ -170,7 +179,7 @@ impl InterfaceConfig {
             MTU_RANGE.end()
         );
         ensure!(
-            self.address.address().is_ipv4() || self.mtu >= MIN_IPV6_MTU,
+            self.addresses.iter().all(|net| net.address().is_ipv4()) || self.mtu >= MIN_IPV6_MTU,
             "an IPv6 address needs an mtu of at least {MIN_IPV6_MTU}"
         );
         self.name.as_deref().map_or(Ok(()), validate_interface_name)

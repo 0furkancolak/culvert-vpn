@@ -45,7 +45,8 @@ fn run_peer(config_file: &Path) -> Result<()> {
         .with_context(|| format!("cannot listen on {}", config.interface.listen))?;
     let listening_on = socket.local_addr()?;
     let device = SystemTun::create(&config)?;
-    log::line(format_args!("interface {} is up with address {}", device.name(), config.interface.address));
+    let addresses: Vec<String> = config.interface.addresses.iter().map(ToString::to_string).collect();
+    log::line(format_args!("interface {} is up with address {}", device.name(), addresses.join(" and ")));
     log::line(format_args!("listening on {listening_on}, press Ctrl+C to stop"));
 
     let mut tunnel = Tunnel::new(device, socket, private_key, &config.peers)?;
