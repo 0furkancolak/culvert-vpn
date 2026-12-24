@@ -8,10 +8,10 @@ use std::os::unix::net::UnixDatagram;
 use std::time::{Duration, Instant};
 
 use boringtun::x25519::StaticSecret;
-use mini_vpn::config::PeerConfig;
-use mini_vpn::keys;
-use mini_vpn::tun::TunDevice;
-use mini_vpn::tunnel::Tunnel;
+use culvert_vpn::config::PeerConfig;
+use culvert_vpn::keys;
+use culvert_vpn::tun::TunDevice;
+use culvert_vpn::tunnel::Tunnel;
 
 const PATIENCE: Duration = Duration::from_secs(5);
 const TURN: Duration = Duration::from_millis(5);

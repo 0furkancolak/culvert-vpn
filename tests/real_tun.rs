@@ -9,7 +9,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_mini-vpn");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_culvert-vpn");
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A network namespace with one running peer. Dropping it leaves neither behind.
@@ -21,7 +21,7 @@ struct Site {
 
 impl Site {
     fn new(role: &str, directory: &Path) -> Self {
-        let namespace = format!("mini-vpn-{role}-{}", std::process::id());
+        let namespace = format!("culvert-vpn-{role}-{}", std::process::id());
         succeed(Command::new("ip").args(["netns", "add", &namespace]));
         let directory = directory.join(role);
         fs::create_dir(&directory).unwrap();

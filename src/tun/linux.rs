@@ -14,7 +14,7 @@ use crate::config::Config;
 
 const TUN_CONTROL_FILE: &str = "/dev/net/tun";
 /// The kernel replaces `%d` with the first free number.
-const DEFAULT_NAME: &str = "minivpn%d";
+const DEFAULT_NAME: &str = "culvert%d";
 
 nix::ioctl_readwrite_bad!(attach_interface, libc::TUNSETIFF, libc::ifreq);
 

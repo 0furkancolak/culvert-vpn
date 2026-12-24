@@ -5,8 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
-fn mini_vpn(arguments: &[&str], directory: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_mini-vpn")).args(arguments).current_dir(directory).output().unwrap()
+fn culvert_vpn(arguments: &[&str], directory: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_culvert-vpn")).args(arguments).current_dir(directory).output().unwrap()
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -16,7 +16,7 @@ fn text(bytes: &[u8]) -> &str {
 #[test]
 fn genkey_writes_a_private_file_and_pubkey_agrees() {
     let directory = tempfile::tempdir().unwrap();
-    let generated = mini_vpn(&["genkey", "a.key"], directory.path());
+    let generated = culvert_vpn(&["genkey", "a.key"], directory.path());
     assert!(generated.status.success());
 
     let key_file = directory.path().join("a.key");
@@ -24,16 +24,16 @@ fn genkey_writes_a_private_file_and_pubkey_agrees() {
     let private_key = fs::read_to_string(&key_file).unwrap();
     assert!(!text(&generated.stdout).contains(private_key.trim()));
 
-    let shown = mini_vpn(&["pubkey", "a.key"], directory.path());
+    let shown = culvert_vpn(&["pubkey", "a.key"], directory.path());
     assert_eq!(shown.stdout, generated.stdout);
 }
 
 #[test]
 fn genkey_refuses_to_replace_a_key() {
     let directory = tempfile::tempdir().unwrap();
-    mini_vpn(&["genkey", "a.key"], directory.path());
+    culvert_vpn(&["genkey", "a.key"], directory.path());
     let before = fs::read(directory.path().join("a.key")).unwrap();
-    let second = mini_vpn(&["genkey", "a.key"], directory.path());
+    let second = culvert_vpn(&["genkey", "a.key"], directory.path());
     assert!(!second.status.success());
     assert!(text(&second.stderr).contains("File exists"));
     assert_eq!(fs::read(directory.path().join("a.key")).unwrap(), before);
@@ -42,12 +42,12 @@ fn genkey_refuses_to_replace_a_key() {
 #[test]
 fn run_explains_a_missing_or_broken_config() {
     let directory = tempfile::tempdir().unwrap();
-    let missing = mini_vpn(&["run", "none.toml"], directory.path());
+    let missing = culvert_vpn(&["run", "none.toml"], directory.path());
     assert_eq!(missing.status.code(), Some(1));
     assert!(text(&missing.stderr).contains("cannot read none.toml"));
 
     fs::write(directory.path().join("broken.toml"), "[interface\n").unwrap();
-    let broken = mini_vpn(&["run", "broken.toml"], directory.path());
+    let broken = culvert_vpn(&["run", "broken.toml"], directory.path());
     assert_eq!(broken.status.code(), Some(1));
     assert!(text(&broken.stderr).contains("line 1"));
 }
@@ -55,8 +55,8 @@ fn run_explains_a_missing_or_broken_config() {
 #[test]
 fn help_goes_to_stdout_and_usage_errors_to_stderr() {
     let directory = tempfile::tempdir().unwrap();
-    assert!(text(&mini_vpn(&["--help"], directory.path()).stdout).contains("genkey"));
-    let wrong = mini_vpn(&["dance"], directory.path());
+    assert!(text(&culvert_vpn(&["--help"], directory.path()).stdout).contains("genkey"));
+    let wrong = culvert_vpn(&["dance"], directory.path());
     assert!(!wrong.status.success());
     assert!(text(&wrong.stderr).contains("unknown command"));
 }

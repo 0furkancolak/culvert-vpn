@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mini_vpn::keys;
-use mini_vpn::routing::PeerId;
-use mini_vpn::tunnel::{DropReason, Tunnel};
+use culvert_vpn::keys;
+use culvert_vpn::routing::PeerId;
+use culvert_vpn::tunnel::{DropReason, Tunnel};
 use support::*;
 
 const ALICE_IP: [u8; 4] = [10, 7, 0, 1];

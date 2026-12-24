@@ -1,4 +1,4 @@
-# mini-vpn
+# culvert-vpn
 
 İki cihaz arasında UDP üzerinden şifreli tünel kurar (küçük Tailscale).
 
@@ -6,7 +6,7 @@
 
 Şifreleme bu depoda yazılmadı. WireGuard protokolünü Cloudflare'in [`boringtun`](https://github.com/cloudflare/boringtun) kütüphanesi yürütür.
 
-**WireGuard ile uyumlu mu?** Evet, aynı protokolü konuşur ve anahtar biçimi `wg` ile aynıdır. `wireguard-go` ile iki yönlü ping, 50 MB TCP aktarımı, 2,5 dakikalık bağlantıda anahtar yenileme ve adres değişikliği Linux'ta denendi. Adresi değişen taraf mini-vpn olduğunda kesinti görülmedi. `wireguard-go` olduğunda ise o yeni adresinden paket göndermeye başlayana kadar yaklaşık 15 saniye bağlantı kesildi. Linux çekirdeğindeki WireGuard ve resmi uygulamalarla denenmedi. Ayar dosyasının biçimi farklıdır, paylaşılan ön anahtar (`PresharedKey`) desteklenmez.
+**WireGuard ile uyumlu mu?** Evet, aynı protokolü konuşur ve anahtar biçimi `wg` ile aynıdır. `wireguard-go` ile iki yönlü ping, 50 MB TCP aktarımı, 2,5 dakikalık bağlantıda anahtar yenileme ve adres değişikliği Linux'ta denendi. Adresi değişen taraf culvert-vpn olduğunda kesinti görülmedi. `wireguard-go` olduğunda ise o yeni adresinden paket göndermeye başlayana kadar yaklaşık 15 saniye bağlantı kesildi. Linux çekirdeğindeki WireGuard ve resmi uygulamalarla denenmedi. Ayar dosyasının biçimi farklıdır, paylaşılan ön anahtar (`PresharedKey`) desteklenmez.
 
 ## Ne yapar
 
@@ -22,16 +22,16 @@ Rust ile derlenir. Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` 
 
 ```sh
 cargo build --release
-sudo install target/release/mini-vpn /usr/local/bin/
+sudo install target/release/culvert-vpn /usr/local/bin/
 ```
 
 Her iki cihazda bir anahtar üretilir. Komut, karşı tarafa verilecek açık anahtarı yazar:
 
 ```sh
-sudo mini-vpn genkey private.key
+sudo culvert-vpn genkey private.key
 ```
 
-Program arayüz açabilmek için root ile çalıştığından anahtarı da root üretir. Açık anahtar sonradan `sudo mini-vpn pubkey private.key` ile görülebilir.
+Program arayüz açabilmek için root ile çalıştığından anahtarı da root üretir. Açık anahtar sonradan `sudo culvert-vpn pubkey private.key` ile görülebilir.
 
 Birinci cihaz (adresi `192.0.2.1` olsun), `peer.toml`:
 
@@ -64,8 +64,8 @@ keepalive_seconds = 25
 İki cihazda da başlatılır, Ctrl+C ile kapatılır:
 
 ```console
-$ sudo mini-vpn run peer.toml
-interface minivpn0 is up with address 10.7.0.1/24
+$ sudo culvert-vpn run peer.toml
+interface culvert0 is up with address 10.7.0.1/24
 listening on 192.0.2.1:51820, press Ctrl+C to stop
 peer q3VvZk1x connected
 ^Cstopped

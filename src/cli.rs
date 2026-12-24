@@ -5,10 +5,10 @@ use anyhow::{Result, bail};
 
 pub const USAGE: &str = "\
 Usage:
-  mini-vpn genkey <private-key-file>   Create a private key file and print its public key
-  mini-vpn pubkey <private-key-file>   Print the public key of an existing private key file
-  mini-vpn run <config.toml>           Run a peer until Ctrl+C (needs root)
-  mini-vpn help                        Show this text";
+  culvert-vpn genkey <private-key-file>   Create a private key file and print its public key
+  culvert-vpn pubkey <private-key-file>   Print the public key of an existing private key file
+  culvert-vpn run <config.toml>           Run a peer until Ctrl+C (needs root)
+  culvert-vpn help                        Show this text";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
