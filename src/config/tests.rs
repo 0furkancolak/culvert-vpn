@@ -1,0 +1,116 @@
+use super::*;
+
+const FIRST_KEY: &str = "hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=";
+const SECOND_KEY: &str = "3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=";
+
+fn interface(extra: &str) -> String {
+    format!("[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.1/24\"\n{extra}\n")
+}
+
+fn peer(key: &str, allowed_ips: &str, extra: &str) -> String {
+    format!("[[peer]]\npublic_key = \"{key}\"\nallowed_ips = [{allowed_ips}]\n{extra}\n")
+}
+
+fn error_of(text: &str) -> String {
+    format!("{:#}", Config::parse(text).unwrap_err())
+}
+
+#[test]
+fn minimal_config_uses_safe_defaults() {
+    let config = Config::parse(&(interface("") + &peer(FIRST_KEY, "\"10.7.0.2\"", ""))).unwrap();
+    assert_eq!(config.interface.listen, "127.0.0.1:51820".parse().unwrap());
+    assert_eq!(config.interface.mtu, DEFAULT_MTU);
+    assert_eq!(config.peers[0].endpoint, None);
+    assert_eq!(config.peers[0].allowed_ips, ["10.7.0.2/32".parse().unwrap()]);
+}
+
+#[test]
+fn full_config_is_read() {
+    let settings = "listen = \"0.0.0.0:7000\"\nmtu = 1300\nname = \"vpn0\"";
+    let connection = "endpoint = \"192.0.2.5:7001\"\nkeepalive_seconds = 25";
+    let config =
+        Config::parse(&(interface(settings) + &peer(FIRST_KEY, "\"10.7.0.2\"", connection))).unwrap();
+    assert_eq!(config.interface.name.as_deref(), Some("vpn0"));
+    assert_eq!(config.peers[0].endpoint, Some("192.0.2.5:7001".parse().unwrap()));
+    assert_eq!(config.peers[0].keepalive_seconds, NonZeroU16::new(25));
+}
+
+#[test]
+fn invalid_interface_settings_are_explained() {
+    let valid_peer = peer(FIRST_KEY, "\"10.7.0.2\"", "");
+    for (setting, expected) in [
+        ("mtu = 100", "mtu must be between"),
+        ("mtu = 70000", "line 4"),
+        ("name = \"-rf\"", "interface name"),
+        ("name = \"../../etc\"", "interface name"),
+        ("name = \"a-name-that-is-too-long\"", "interface name"),
+        ("listen = \"localhost\"", "line 4"),
+        ("colour = \"blue\"", "unknown field"),
+    ] {
+        let message = error_of(&(interface(setting) + &valid_peer));
+        assert!(message.contains(expected), "{setting}: {message}");
+    }
+}
+
+#[test]
+fn invalid_peers_are_explained() {
+    let listen_everywhere = interface("listen = \"0.0.0.0:0\"");
+    for (allowed_ips, extra, expected) in [
+        ("", "", "must not be empty"),
+        ("\"0.0.0.0/0\"", "", "not supported"),
+        ("\"10.7.0.2\", \"10.7.0.2/32\"", "", "listed twice"),
+        ("\"10.7.0.2/40\"", "", "prefix length"),
+        ("\"10.7.0.2\"", "keepalive_seconds = 5", "needs an endpoint"),
+        ("\"10.7.0.2\"", "keepalive_seconds = 0", "line"),
+        ("\"10.7.0.2\"", "endpoint = \"192.0.2.5:0\"", "no usable port"),
+        ("\"10.7.0.2\"", "endpoint = \"[2001:db8::1]:51820\"", "both be IPv4"),
+        ("\"192.0.2.0/24\"", "endpoint = \"192.0.2.5:51820\"", "carry its own packets"),
+    ] {
+        let message = error_of(&(listen_everywhere.clone() + &peer(FIRST_KEY, allowed_ips, extra)));
+        assert!(message.contains(expected), "{allowed_ips} {extra}: {message}");
+    }
+}
+
+#[test]
+fn remote_endpoint_needs_a_reachable_listen_address() {
+    let remote = peer(FIRST_KEY, "\"10.7.0.2\"", "endpoint = \"192.0.2.5:51820\"");
+    assert!(error_of(&(interface("") + &remote)).contains("unreachable while listening on 127.0.0.1"));
+}
+
+#[test]
+fn peers_must_be_distinct() {
+    let same_key = peer(FIRST_KEY, "\"10.7.0.2\"", "") + &peer(FIRST_KEY, "\"10.7.0.3\"", "");
+    assert!(error_of(&(interface("") + &same_key)).contains("listed twice"));
+    let same_network = peer(FIRST_KEY, "\"10.8.0.1/24\"", "") + &peer(SECOND_KEY, "\"10.8.0.0/24\"", "");
+    assert!(error_of(&(interface("") + &same_network)).contains("10.8.0.0/24 is listed twice"));
+}
+
+#[test]
+fn peer_section_is_required() {
+    assert!(error_of(&interface("")).contains("peer"));
+}
+
+#[test]
+fn a_private_key_pasted_into_the_config_is_not_echoed() {
+    let secret = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
+    let message = error_of(&interface(&format!("private_key = \"{secret}\"")));
+    assert!(message.contains("private_key"), "{message}");
+    assert!(!message.contains(secret), "{message}");
+}
+
+#[test]
+fn oversized_file_is_refused() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "#".repeat(MAX_CONFIG_SIZE as usize + 1)).unwrap();
+    let message = format!("{:#}", Config::load(file.path()).unwrap_err());
+    assert!(message.contains("larger than"), "{message}");
+}
+
+#[test]
+fn key_path_is_relative_to_the_config_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("peer.toml");
+    std::fs::write(&path, interface("") + &peer(FIRST_KEY, "\"10.7.0.2\"", "")).unwrap();
+    let config = Config::load(&path).unwrap();
+    assert_eq!(config.interface.private_key_file, directory.path().join("private.key"));
+}

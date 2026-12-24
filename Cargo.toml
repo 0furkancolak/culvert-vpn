@@ -1,0 +1,20 @@
+[package]
+name = "mini-vpn"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A small encrypted tunnel between two devices"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+boringtun = "0.7.1"
+nix = { version = "0.31", default-features = false, features = ["fs", "ioctl", "net", "poll", "socket", "uio"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+signal-hook = { version = "0.4", default-features = false }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+zeroize = "1"
+
+[dev-dependencies]
+tempfile = "3"
