@@ -85,6 +85,10 @@ impl Drops {
         self.total.get(&reason).copied().unwrap_or(0)
     }
 
+    pub fn sum(&self) -> u64 {
+        self.total.values().sum()
+    }
+
     /// Describes the drops since the previous call.
     pub fn take_report(&mut self) -> Option<String> {
         let recent = std::mem::take(&mut self.unreported);

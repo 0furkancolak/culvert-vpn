@@ -12,6 +12,8 @@ use super::DropReason;
 use super::resolver::{Lookup, LookupResult, NameLookup};
 use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
+use crate::ip_net::IpNet;
+use crate::status::PeerStatus;
 use crate::{keys, log};
 
 /// WireGuard message type of a cookie reply, the only reply sent before the sender is authenticated.
@@ -51,6 +53,7 @@ pub struct Peer {
     protocol: Tunn,
     endpoint: Option<SocketAddr>,
     lookup: Option<NameLookup>,
+    allowed_ips: Vec<IpNet>,
     last_heard: Option<Instant>,
     keeps_alive: bool,
     state: LinkState,
@@ -78,6 +81,7 @@ impl Peer {
             protocol: Tunn::new(own_key, config.public_key, None, keepalive, index, Some(handshake_limiter)),
             endpoint,
             lookup: name.map(|name| NameLookup::new(name, Arc::clone(lookup))),
+            allowed_ips: config.allowed_ips.clone(),
             last_heard: None,
             keeps_alive: keepalive.is_some(),
             state: LinkState::Idle,
@@ -88,6 +92,19 @@ impl Peer {
 
     pub fn endpoint(&self) -> Option<SocketAddr> {
         self.endpoint
+    }
+
+    pub fn status(&self) -> PeerStatus {
+        let (last_handshake, sent_bytes, received_bytes, _loss, _round_trip) = self.protocol.stats();
+        PeerStatus {
+            public_key: keys::encode_public_key(&self.public_key),
+            endpoint: self.endpoint.map(|endpoint| endpoint.to_string()),
+            endpoint_name: self.lookup.as_ref().map(|lookup| lookup.name.to_string()),
+            allowed_ips: self.allowed_ips.iter().map(ToString::to_string).collect(),
+            last_handshake_seconds: last_handshake.map(|time| time.as_secs()),
+            sent_bytes: sent_bytes as u64,
+            received_bytes: received_bytes as u64,
+        }
     }
 
     /// Encrypts an IP packet. Without a session the packet is queued and a handshake is sent instead.

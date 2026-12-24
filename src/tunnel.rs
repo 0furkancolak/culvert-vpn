@@ -12,9 +12,11 @@ use boringtun::x25519::StaticSecret;
 use crate::clock::{Clock, system_clock};
 use crate::config::{PeerConfig, reject_own_key};
 use crate::endpoint::check_address;
-use crate::log;
 use crate::routing::{AllowedIps, PeerId};
+use crate::status::TrafficStatus;
+use crate::status::server::StatusServer;
 use crate::tun::TunDevice;
+use crate::{keys, log};
 
 mod drops;
 mod gate;
@@ -54,6 +56,7 @@ impl Environment {
 
 pub struct Tunnel<D> {
     device: D,
+    status_server: Option<StatusServer>,
     listen: SocketAddr,
     link: Link,
     peers: Vec<Peer>,
@@ -81,6 +84,7 @@ impl<D: TunDevice> Tunnel<D> {
         reject_own_key(peers, &gate.public_key)?;
         Ok(Self {
             device,
+            status_server: None,
             listen,
             link: Link { socket, drops: Drops::default() },
             allowed_ips: collect_allowed_ips(peers),
@@ -95,6 +99,11 @@ impl<D: TunDevice> Tunnel<D> {
         })
     }
 
+    /// Lets `culvert-vpn status` ask this tunnel.
+    pub fn serve_status(&mut self, server: StatusServer) {
+        self.status_server = Some(server);
+    }
+
     /// Carries packets until `stop` becomes true.
     pub fn run(&mut self, stop: &AtomicBool) -> Result<()> {
         self.start_handshakes();
@@ -107,7 +116,8 @@ impl<D: TunDevice> Tunnel<D> {
 
     /// Waits up to `timeout` for packets, then handles them and any due timers.
     pub fn step(&mut self, timeout: Duration) -> Result<()> {
-        let ready = wait_until_readable(&self.device, &self.link.socket, timeout)?;
+        let ready =
+            wait_until_readable(&self.device, &self.link.socket, self.status_server.as_ref(), timeout)?;
         if let Some(gap) = self.wake.observe((self.clock)()) {
             self.reconnect_after_sleep(gap);
         }
@@ -116,6 +126,9 @@ impl<D: TunDevice> Tunnel<D> {
         }
         if ready.socket {
             self.receive_datagrams();
+        }
+        if ready.status {
+            self.answer_status_request();
         }
         if self.last_tick.elapsed() >= TICK_INTERVAL {
             self.last_tick = Instant::now();
@@ -134,6 +147,23 @@ impl<D: TunDevice> Tunnel<D> {
             if let Some((datagram, endpoint)) = peer.wake(&mut self.output) {
                 self.link.send(datagram, endpoint);
             }
+        }
+    }
+
+    pub fn status(&self) -> TrafficStatus {
+        TrafficStatus {
+            public_key: keys::encode_public_key(&self.gate.public_key),
+            listen: self.listen.to_string(),
+            dropped_packets: self.link.drops.sum(),
+            peers: self.peers.iter().map(Peer::status).collect(),
+        }
+    }
+
+    fn answer_status_request(&self) {
+        if let Some(server) = &self.status_server
+            && let Err(error) = server.answer(self.status())
+        {
+            log::line(format_args!("cannot answer a status request: {error}"));
         }
     }
 

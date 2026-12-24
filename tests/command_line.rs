@@ -120,7 +120,7 @@ fn version_is_printed() {
 #[test]
 fn every_command_shows_help_and_refuses_unknown_options() {
     let directory = tempfile::tempdir().unwrap();
-    for command in ["genkey", "pubkey", "run"] {
+    for command in ["genkey", "pubkey", "init", "check", "run", "status"] {
         for option in ["--help", "-h"] {
             let output = culvert_vpn(&[command, option], directory.path());
             assert!(output.status.success(), "{command} {option}");
@@ -130,4 +130,54 @@ fn every_command_shows_help_and_refuses_unknown_options() {
         assert!(text(&output.stderr).contains("unknown option"), "{command}");
     }
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0, "an option became a file");
+}
+
+#[test]
+fn init_creates_two_devices_that_pass_the_check() {
+    let directory = tempfile::tempdir().unwrap();
+    let created = culvert_vpn(&["init", "home", "vpn.example.com:7000"], directory.path());
+    let instructions = text(&created.stdout);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert!(instructions.contains("home/second"), "{instructions}");
+
+    let folder = directory.path().join("home");
+    assert_eq!(fs::metadata(&folder).unwrap().permissions().mode() & 0o777, 0o700);
+    for device in ["first", "second"] {
+        let private_key = fs::read_to_string(folder.join(device).join("private.key")).unwrap();
+        assert!(!instructions.contains(private_key.trim()), "a private key was printed");
+        let checked = culvert_vpn(&["check", &format!("home/{device}/culvert.toml")], directory.path());
+        assert!(checked.status.success(), "{}", text(&checked.stderr));
+        assert!(!text(&checked.stdout).contains(private_key.trim()), "a private key was printed");
+    }
+}
+
+#[test]
+fn init_keeps_an_existing_folder_and_leaves_nothing_after_an_error() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::create_dir(directory.path().join("home")).unwrap();
+    fs::write(directory.path().join("home/notes"), "keep").unwrap();
+    let existing = culvert_vpn(&["init", "home", "192.0.2.1:7000"], directory.path());
+    assert!(text(&existing.stderr).contains("File exists"));
+    assert_eq!(fs::read_dir(directory.path().join("home")).unwrap().count(), 1);
+
+    let inside_tunnel = culvert_vpn(&["init", "new", "10.77.0.1:7000"], directory.path());
+    assert!(text(&inside_tunnel.stderr).contains("inside allowed_ips"));
+    assert!(!directory.path().join("new").exists());
+}
+
+#[test]
+fn check_explains_what_is_wrong() {
+    let directory = tempfile::tempdir().unwrap();
+    assert!(culvert_vpn(&["init", "home", "192.0.2.1:7000"], directory.path()).status.success());
+    let check = || culvert_vpn(&["check", "home/first/culvert.toml"], directory.path());
+    let summary = check();
+    assert!(text(&summary.stdout).contains("0.0.0.0:7000"), "{}", text(&summary.stdout));
+
+    let key_file = directory.path().join("home/first/private.key");
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(text(&check().stderr).contains("chmod 600"));
+    fs::copy(directory.path().join("home/second/private.key"), &key_file).unwrap();
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(text(&check().stderr).contains("own public key"));
+    assert_eq!(check().status.code(), Some(1));
 }

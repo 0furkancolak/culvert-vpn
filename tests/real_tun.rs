@@ -265,3 +265,34 @@ fn suspended_client_reconnects_when_it_continues() {
     client.stop_with("-INT");
     server.stop_with("-TERM");
 }
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn devices_made_by_init_connect_and_report_their_status() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut first = Site::new("init-first", directory.path());
+    let mut second = Site::new("init-second", directory.path());
+    connect_with_cable(&first, &second);
+    succeed(&mut first.command(PROGRAM, &["init", "vpn", "192.0.2.1:7000"]));
+    let config_of = |site: &Site, device: &str| {
+        let folder = directory.path().join("init-first/vpn").join(device);
+        fs::copy(folder.join("private.key"), site.directory.join("private.key")).unwrap();
+        fs::read_to_string(folder.join("culvert.toml")).unwrap()
+    };
+    let name = format!("st{}", std::process::id());
+    let named =
+        |config: String| config.replace("[interface]\n", &format!("[interface]\nname = \"{name}\"\n"));
+    first.start(&named(config_of(&first, "first")));
+    second.start(&named(config_of(&second, "second")));
+    second.wait_for_log("connected");
+    assert!(second.ping(&["10.77.0.1"]), "{}", second.log());
+
+    let status = succeed(&mut second.command(PROGRAM, &["status", &name]));
+    assert!(status.contains("endpoint: 192.0.2.1:7000") && status.contains("s ago"), "{status}");
+    let json = succeed(&mut second.command(PROGRAM, &["status", &name, "--json"]));
+    assert!(json.contains("\"last_handshake_seconds\"") && !json.contains("private"), "{json}");
+
+    second.stop_with("-INT");
+    first.stop_with("-TERM");
+    assert_eq!(succeed(&mut first.command(PROGRAM, &["status", &name, "--json"])).trim(), "[]");
+}
