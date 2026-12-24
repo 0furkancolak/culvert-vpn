@@ -129,13 +129,24 @@ fn key_path_is_relative_to_the_config_file() {
 }
 
 #[test]
-fn host_names_are_answered_with_an_example_address() {
-    let endpoint = peer(FIRST_KEY, "\"10.7.0.2\"", "endpoint = \"vpn.example.com:51820\"");
-    let valid_peer = peer(FIRST_KEY, "\"10.7.0.2\"", "");
-    for text in [interface("") + &endpoint, interface("listen = \"localhost:51820\"") + &valid_peer] {
-        let message = error_of(&text);
-        assert!(message.contains("such as 192.0.2.1:51820"), "{message}");
-        assert!(message.contains("host names are not supported"), "{message}");
+fn endpoint_accepts_a_host_name_but_listen_does_not() {
+    let named = peer(FIRST_KEY, "\"10.7.0.2\"", "endpoint = \"vpn.example.com:51820\"");
+    let config = Config::parse(&(interface("") + &named)).unwrap();
+    assert_eq!(config.peers[0].endpoint, Some("vpn.example.com:51820".parse().unwrap()));
+
+    let listen_on_name = interface("listen = \"localhost:51820\"") + &peer(FIRST_KEY, "\"10.7.0.2\"", "");
+    let message = error_of(&listen_on_name);
+    assert!(message.contains("such as 192.0.2.1:51820"), "{message}");
+    assert!(message.contains("host names are only supported in endpoint"), "{message}");
+}
+
+#[test]
+fn malformed_endpoint_is_answered_with_examples() {
+    for endpoint in ["vpn.example.com", "10.7.0.300:51820", "vpn.example.com:port"] {
+        let message = error_of(
+            &(interface("") + &peer(FIRST_KEY, "\"10.7.0.2\"", &format!("endpoint = \"{endpoint}\""))),
+        );
+        assert!(message.contains("vpn.example.com:51820") && message.contains("line"), "{message}");
     }
 }
 

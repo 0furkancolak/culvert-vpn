@@ -2,48 +2,55 @@
 
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use boringtun::noise::handshake::parse_handshake_anon;
-use boringtun::noise::rate_limiter::RateLimiter;
-use boringtun::noise::{HandshakeInit, Packet, TunnResult};
-use boringtun::x25519::{PublicKey, StaticSecret};
-use nix::errno::Errno;
-use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+use boringtun::x25519::StaticSecret;
 
 use crate::config::{PeerConfig, reject_own_key};
+use crate::endpoint::check_address;
+use crate::log;
 use crate::routing::{AllowedIps, PeerId};
 use crate::tun::TunDevice;
-use crate::{keys, log};
 
 mod drops;
+mod gate;
 mod peer;
+pub mod resolver;
+mod wait;
 
 pub use drops::DropReason;
 use drops::Drops;
-use peer::{Opened, Peer};
+use gate::Gate;
+use peer::{AddressChange, Opened, Peer};
+use resolver::{Lookup, system_lookup};
+use wait::wait_until_readable;
 
 /// Larger than any UDP datagram, so nothing is ever cut off.
 const BUFFER_SIZE: usize = 65_536;
 /// Room that encryption adds around a packet.
 const ENCRYPTION_OVERHEAD: usize = 32;
-const COOKIE_REPLY_SIZE: usize = 64;
 /// Bounds one turn, so a flood on one side cannot starve the other side or the timers.
 const PACKETS_PER_TURN: usize = 64;
-/// Above this rate a sender must prove its address first. Each handshake is counted twice, once to
-/// find its peer and once by that peer.
-const HANDSHAKE_CHECKS_PER_SECOND: u64 = 100;
-/// The protocol library gives each session one byte of the receiver index, the rest is the peer.
-const SESSION_INDEX_BITS: u32 = 8;
 const TICK_INTERVAL: Duration = Duration::from_millis(250);
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
+/// What the tunnel needs from the operating system besides packets. Tests replace it.
+pub struct Environment {
+    pub lookup: Lookup,
+}
+
+impl Environment {
+    pub fn system() -> Self {
+        Self { lookup: system_lookup() }
+    }
+}
+
 pub struct Tunnel<D> {
     device: D,
+    listen: SocketAddr,
     link: Link,
     peers: Vec<Peer>,
     allowed_ips: AllowedIps,
@@ -60,15 +67,18 @@ impl<D: TunDevice> Tunnel<D> {
         socket: UdpSocket,
         private_key: StaticSecret,
         peers: &[PeerConfig],
+        environment: Environment,
     ) -> Result<Self> {
+        let listen = socket.local_addr().context("the UDP socket has no address")?;
         socket.set_nonblocking(true).context("cannot make the UDP socket non-blocking")?;
         let gate = Gate::new(private_key);
         reject_own_key(peers, &gate.public_key)?;
         Ok(Self {
             device,
+            listen,
             link: Link { socket, drops: Drops::default() },
             allowed_ips: collect_allowed_ips(peers),
-            peers: create_peers(peers, &gate)?,
+            peers: create_peers(peers, &gate, &environment.lookup)?,
             gate,
             input: vec![0; BUFFER_SIZE].into(),
             output: vec![0; BUFFER_SIZE].into(),
@@ -180,6 +190,7 @@ impl<D: TunDevice> Tunnel<D> {
 
     fn run_timers(&mut self) {
         self.gate.limiter.reset_count();
+        self.refresh_peer_addresses();
         for peer in &mut self.peers {
             if let Some((datagram, endpoint)) = peer.tick(&mut self.output) {
                 self.link.send(datagram, endpoint);
@@ -188,6 +199,19 @@ impl<D: TunDevice> Tunnel<D> {
         if self.last_report.elapsed() >= REPORT_INTERVAL {
             self.last_report = Instant::now();
             self.report_drops();
+        }
+    }
+
+    /// Takes over the results of host name lookups.
+    fn refresh_peer_addresses(&mut self) {
+        let is_inside_tunnel = |ip| self.allowed_ips.peer_for(ip).is_some();
+        let check = |address| check_address(address, self.listen, is_inside_tunnel);
+        for peer in &mut self.peers {
+            if peer.refresh_address(Instant::now(), check) == AddressChange::Changed
+                && let Some((datagram, endpoint)) = peer.renew(&mut self.output)
+            {
+                self.link.send(datagram, endpoint);
+            }
         }
     }
 
@@ -204,10 +228,10 @@ fn collect_allowed_ips(peers: &[PeerConfig]) -> AllowedIps {
     }))
 }
 
-fn create_peers(configs: &[PeerConfig], gate: &Gate) -> Result<Vec<Peer>> {
+fn create_peers(configs: &[PeerConfig], gate: &Gate, lookup: &Lookup) -> Result<Vec<Peer>> {
     let create = |(position, config)| {
         let index = u32::try_from(position).context("too many peers")?;
-        Ok(Peer::new(config, gate.private_key.clone(), index, Arc::clone(&gate.limiter)))
+        Ok(Peer::new(config, gate.private_key.clone(), index, Arc::clone(&gate.limiter), lookup))
     };
     configs.iter().enumerate().map(create).collect()
 }
@@ -223,76 +247,6 @@ impl Link {
         if self.socket.send_to(datagram, receiver).is_err() {
             self.drops.count(DropReason::SendFailed);
         }
-    }
-}
-
-/// Finds the peer a datagram belongs to, and slows down handshake floods before any costly work.
-struct Gate {
-    private_key: StaticSecret,
-    public_key: PublicKey,
-    limiter: Arc<RateLimiter>,
-}
-
-impl Gate {
-    fn new(private_key: StaticSecret) -> Self {
-        let public_key = keys::public_key_of(&private_key);
-        let limiter = Arc::new(RateLimiter::new(&public_key, HANDSHAKE_CHECKS_PER_SECOND));
-        Self { private_key, public_key, limiter }
-    }
-
-    fn identify(
-        &self,
-        datagram: &[u8],
-        sender: SocketAddr,
-        peers: &[Peer],
-        link: &mut Link,
-    ) -> Result<PeerId, DropReason> {
-        let mut cookie = [0; COOKIE_REPLY_SIZE];
-        match self.limiter.verify_packet(Some(sender.ip()), datagram, &mut cookie) {
-            Ok(packet) => self.find_peer(&packet, peers).ok_or(DropReason::UnknownPeer),
-            Err(TunnResult::WriteToNetwork(cookie_reply)) => {
-                link.send(cookie_reply, sender);
-                Err(DropReason::HandshakeLimit)
-            }
-            Err(_) => Err(DropReason::Invalid),
-        }
-    }
-
-    fn find_peer(&self, packet: &Packet, peers: &[Peer]) -> Option<PeerId> {
-        let receiver_index = match packet {
-            Packet::HandshakeInit(handshake) => return self.find_initiator(handshake, peers),
-            Packet::HandshakeResponse(response) => response.receiver_idx,
-            Packet::PacketCookieReply(reply) => reply.receiver_idx,
-            Packet::PacketData(data) => data.receiver_idx,
-        };
-        let position = usize::try_from(receiver_index >> SESSION_INDEX_BITS).ok()?;
-        (position < peers.len()).then_some(PeerId(position))
-    }
-
-    fn find_initiator(&self, handshake: &HandshakeInit, peers: &[Peer]) -> Option<PeerId> {
-        let initiator = parse_handshake_anon(&self.private_key, &self.public_key, handshake).ok()?;
-        peers.iter().position(|peer| *peer.public_key.as_bytes() == initiator.peer_static_public).map(PeerId)
-    }
-}
-
-struct Ready {
-    device: bool,
-    socket: bool,
-}
-
-fn wait_until_readable(device: &impl AsFd, socket: &UdpSocket, timeout: Duration) -> Result<Ready> {
-    let mut waiting =
-        [PollFd::new(device.as_fd(), PollFlags::POLLIN), PollFd::new(socket.as_fd(), PollFlags::POLLIN)];
-    let timeout = PollTimeout::try_from(timeout).context("timeout is too long")?;
-    match poll(&mut waiting, timeout) {
-        Ok(_) => {
-            // Error flags count as ready too: the read that follows reports the error itself.
-            let [device, socket] =
-                waiting.map(|entry| entry.revents().is_none_or(|events| !events.is_empty()));
-            Ok(Ready { device, socket })
-        }
-        Err(Errno::EINTR) => Ok(Ready { device: false, socket: false }),
-        Err(error) => Err(error).context("cannot wait for packets"),
     }
 }
 

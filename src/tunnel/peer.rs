@@ -2,17 +2,24 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anyhow::anyhow;
 use boringtun::noise::errors::WireGuardError;
 use boringtun::noise::rate_limiter::RateLimiter;
 use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
 
 use super::DropReason;
+use super::resolver::{Lookup, LookupResult, NameLookup};
 use crate::config::PeerConfig;
+use crate::endpoint::Endpoint;
 use crate::{keys, log};
 
 /// WireGuard message type of a cookie reply, the only reply sent before the sender is authenticated.
 const COOKIE_REPLY_TYPE: u8 = 3;
+const HANDSHAKE_INITIATION_TYPE: u8 = 1;
+
+/// A living peer answers within this time whenever it receives something that needs an answer.
+const SILENCE_LIMIT: Duration = Duration::from_secs(10);
 
 /// How long a first connection may take before the user is told what to check.
 const PATIENCE_FOR_FIRST_ANSWER: Duration = Duration::from_secs(15);
@@ -23,6 +30,12 @@ enum LinkState {
     Trying { since: Instant },
     Connected,
     TimedOut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressChange {
+    Unchanged,
+    Changed,
 }
 
 /// What an accepted datagram asks for.
@@ -37,6 +50,8 @@ pub struct Peer {
     name: String,
     protocol: Tunn,
     endpoint: Option<SocketAddr>,
+    lookup: Option<NameLookup>,
+    last_heard: Option<Instant>,
     keeps_alive: bool,
     state: LinkState,
     has_ever_connected: bool,
@@ -49,13 +64,21 @@ impl Peer {
         own_key: StaticSecret,
         index: u32,
         handshake_limiter: Arc<RateLimiter>,
+        lookup: &Lookup,
     ) -> Self {
         let keepalive = config.keepalive_seconds.map(|seconds| seconds.get());
+        let (endpoint, name) = match config.endpoint.clone() {
+            Some(Endpoint::Address(address)) => (Some(address), None),
+            Some(Endpoint::Name(name)) => (None, Some(name)),
+            None => (None, None),
+        };
         Self {
             public_key: config.public_key,
             name: keys::short_name(&config.public_key),
             protocol: Tunn::new(own_key, config.public_key, None, keepalive, index, Some(handshake_limiter)),
-            endpoint: config.endpoint,
+            endpoint,
+            lookup: name.map(|name| NameLookup::new(name, Arc::clone(lookup))),
+            last_heard: None,
             keeps_alive: keepalive.is_some(),
             state: LinkState::Idle,
             has_ever_connected: false,
@@ -102,6 +125,7 @@ impl Peer {
             TunnResult::Done => Opened::Nothing,
         };
         if !is_cookie_reply(datagram) {
+            self.last_heard = Some(Instant::now());
             self.move_to(sender);
             self.note_session();
         }
@@ -135,6 +159,7 @@ impl Peer {
             TunnResult::WriteToNetwork(datagram) => {
                 // The length ends the borrow of `output`, which `start` below needs again.
                 let length = datagram.len();
+                self.look_up_again_if_silent(is_handshake_initiation(&output[..length]));
                 return self.endpoint.map(|endpoint| (&output[..length], endpoint));
             }
             _ => false,
@@ -146,6 +171,57 @@ impl Peer {
         self.take_timeout_report().into_iter().for_each(log::line);
         // Without keepalive the protocol's limit stands, and only new traffic tries again.
         if self.keeps_alive { self.start(output) } else { None }
+    }
+
+    /// Starts a new handshake even if the current session still looks fine.
+    pub fn renew<'a>(&mut self, output: &'a mut [u8]) -> Option<(&'a [u8], SocketAddr)> {
+        let endpoint = self.endpoint?;
+        self.note_attempt();
+        match self.protocol.format_handshake_initiation(output, true) {
+            TunnResult::WriteToNetwork(datagram) => Some((datagram, endpoint)),
+            _ => None,
+        }
+    }
+
+    /// Takes over the result of a host name lookup, if one just finished.
+    pub fn refresh_address(
+        &mut self,
+        now: Instant,
+        check: impl Fn(SocketAddr) -> anyhow::Result<()>,
+    ) -> AddressChange {
+        let is_alive = self.was_heard_recently(now);
+        let Some(lookup) = &mut self.lookup else { return AddressChange::Unchanged };
+        let Some(result) = lookup.poll(now) else { return AddressChange::Unchanged };
+        let address = match choose_address(result, self.endpoint, check) {
+            Ok(address) => address,
+            Err(error) => {
+                let delay = lookup.retry_later(now).as_secs();
+                log::line(format_args!(
+                    "peer {}: cannot use {}: {error:#}, trying again in {delay} s",
+                    self.name, lookup.name
+                ));
+                return AddressChange::Unchanged;
+            }
+        };
+        lookup.note_success(now);
+        // The peer may have moved by itself meanwhile, which is newer than what the name says.
+        if self.endpoint == Some(address) || is_alive {
+            return AddressChange::Unchanged;
+        }
+        log::line(format_args!("peer {}: {} is at {address}", self.name, lookup.name));
+        self.endpoint = Some(address);
+        AddressChange::Changed
+    }
+
+    fn look_up_again_if_silent(&mut self, is_asking_for_handshake: bool) {
+        let now = Instant::now();
+        if is_asking_for_handshake && !self.was_heard_recently(now) {
+            self.lookup.iter_mut().for_each(|lookup| lookup.request(now));
+        }
+    }
+
+    fn was_heard_recently(&self, now: Instant) -> bool {
+        self.last_heard.is_some_and(|heard| now.saturating_duration_since(heard) < SILENCE_LIMIT)
     }
 
     fn has_session(&self) -> bool {
@@ -200,6 +276,29 @@ impl Peer {
             LinkState::Trying { .. } | LinkState::Connected => Some(format!("peer {} timed out", self.name)),
         }
     }
+}
+
+/// The usable address that follows `current` in the list, so that a silent address is not the only
+/// one ever tried.
+fn choose_address(
+    found: LookupResult,
+    current: Option<SocketAddr>,
+    check: impl Fn(SocketAddr) -> anyhow::Result<()>,
+) -> anyhow::Result<SocketAddr> {
+    let mut last_problem = anyhow!("the name has no address");
+    let mut usable = Vec::new();
+    for address in found? {
+        match check(address) {
+            Ok(()) => usable.push(address),
+            Err(problem) => last_problem = problem,
+        }
+    }
+    let after_current = usable.iter().position(|address| Some(*address) == current).map_or(0, |at| at + 1);
+    usable.iter().cycle().nth(after_current).copied().ok_or(last_problem)
+}
+
+fn is_handshake_initiation(datagram: &[u8]) -> bool {
+    datagram.first() == Some(&HANDSHAKE_INITIATION_TYPE)
 }
 
 fn is_cookie_reply(datagram: &[u8]) -> bool {

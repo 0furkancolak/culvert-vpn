@@ -1,18 +1,16 @@
 //! Two peers over loopback UDP, without root.
 
-mod support;
-
 use std::net::{Ipv6Addr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::support::*;
 use culvert_vpn::config::PeerConfig;
 use culvert_vpn::keys;
 use culvert_vpn::routing::PeerId;
-use culvert_vpn::tunnel::{DropReason, Tunnel};
-use support::*;
+use culvert_vpn::tunnel::{DropReason, Environment, Tunnel};
 
 const ALICE_IP: [u8; 4] = [10, 7, 0, 1];
 const BOB_IP: [u8; 4] = [10, 7, 0, 2];
@@ -385,7 +383,13 @@ fn an_unreachable_peer_is_left_alone_after_the_protocol_limit() {
 #[test]
 fn own_public_key_is_refused_as_a_peer() {
     let key = keys::generate();
-    let device = support::fake_tun();
-    let result = Tunnel::new(device, loopback_socket(), key.clone(), &[peer(&key, "10.7.0.2", None)]);
+    let device = fake_tun();
+    let result = Tunnel::new(
+        device,
+        loopback_socket(),
+        key.clone(),
+        &[peer(&key, "10.7.0.2", None)],
+        Environment::system(),
+    );
     assert!(result.err().unwrap().to_string().contains("own public key"));
 }

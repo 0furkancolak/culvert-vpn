@@ -43,6 +43,16 @@ impl Site {
         succeed(&mut self.command(PROGRAM, &["genkey", "private.key"])).trim().to_owned()
     }
 
+    /// `ip netns exec` shows this file to its programs in place of /etc/hosts.
+    fn set_hosts(&self, content: &str) {
+        fs::create_dir_all(self.private_etc()).unwrap();
+        fs::write(self.private_etc().join("hosts"), content).unwrap();
+    }
+
+    fn private_etc(&self) -> PathBuf {
+        Path::new("/etc/netns").join(&self.namespace)
+    }
+
     fn start(&mut self, config: &str) {
         let log = fs::File::create(self.directory.join("log")).unwrap();
         self.start_logging_to(log, config);
@@ -88,6 +98,7 @@ impl Drop for Site {
             let _ = process.kill();
             let _ = process.wait();
         }
+        let _ = fs::remove_dir_all(self.private_etc());
         let _ = Command::new("ip").args(["netns", "delete", &self.namespace]).status();
     }
 }
@@ -202,6 +213,26 @@ fn restarted_client_is_reachable_at_once_and_a_wrong_key_is_explained() {
     client.start(&client_config(&server_key));
     server.wait_for_log("unknown peer (last from 192.0.2.2:");
     client.wait_for_log("has not answered at 192.0.2.1:51820 yet, check the public keys");
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn endpoint_name_is_looked_up_with_the_system_resolver() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("name-server", directory.path());
+    let mut client = Site::new("name-client", directory.path());
+    connect_with_cable(&server, &client);
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+    server.start(&server_config(&client_key));
+
+    client.set_hosts("");
+    client.start(&client_config(&server_key).replace("192.0.2.1:51820", "server.test:51820"));
+    client.wait_for_log("cannot use server.test:51820");
+    client.set_hosts("192.0.2.1 server.test\n");
+    client.wait_for_log("server.test:51820 is at 192.0.2.1:51820");
+    assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
     client.stop_with("-INT");
     server.stop_with("-TERM");
 }

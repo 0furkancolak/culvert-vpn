@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use boringtun::x25519::StaticSecret;
 use culvert_vpn::config::PeerConfig;
+use culvert_vpn::endpoint::Endpoint;
 use culvert_vpn::keys;
+use culvert_vpn::routing::PeerId;
 use culvert_vpn::tun::TunDevice;
-use culvert_vpn::tunnel::Tunnel;
+use culvert_vpn::tunnel::{Environment, Tunnel};
 
 const PATIENCE: Duration = Duration::from_secs(5);
 const TURN: Duration = Duration::from_millis(5);
@@ -51,12 +53,26 @@ impl Node {
     }
 
     pub fn on_socket(socket: UdpSocket, private_key: &StaticSecret, peers: &[PeerConfig]) -> Self {
+        Self::in_environment(socket, private_key, peers, Environment::system())
+    }
+
+    pub fn in_environment(
+        socket: UdpSocket,
+        private_key: &StaticSecret,
+        peers: &[PeerConfig],
+        environment: Environment,
+    ) -> Self {
         let address = socket.local_addr().unwrap();
         let (applications, device) = UnixDatagram::pair().unwrap();
         applications.set_nonblocking(true).unwrap();
         device.set_nonblocking(true).unwrap();
-        let tunnel = Tunnel::new(FakeTun(device), socket, private_key.clone(), peers).unwrap();
+        let tunnel = Tunnel::new(FakeTun(device), socket, private_key.clone(), peers, environment).unwrap();
         Self { tunnel, address, applications }
+    }
+
+    /// Where this node currently sends packets for its first peer.
+    pub fn peer_address(&self) -> Option<SocketAddr> {
+        self.tunnel.peer_endpoint(PeerId(0))
     }
 
     pub fn write(&self, packet: &[u8]) {
@@ -98,7 +114,7 @@ pub fn peer(private_key: &StaticSecret, allowed_ip: &str, endpoint: Option<Socke
     PeerConfig {
         public_key: keys::public_key_of(private_key),
         allowed_ips: vec![allowed_ip.parse().unwrap()],
-        endpoint,
+        endpoint: endpoint.map(Endpoint::Address),
         keepalive_seconds: None,
     }
 }

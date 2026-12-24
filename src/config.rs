@@ -9,6 +9,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use boringtun::x25519::PublicKey;
 use serde::{Deserialize, Deserializer};
 
+use crate::endpoint::{Endpoint, check_address};
 use crate::ip_net::IpNet;
 use crate::keys::{deserialize_public_key, short_name};
 
@@ -50,7 +51,7 @@ pub struct PeerConfig {
     pub public_key: PublicKey,
     pub allowed_ips: Vec<IpNet>,
     #[serde(default, deserialize_with = "deserialize_endpoint")]
-    pub endpoint: Option<SocketAddr>,
+    pub endpoint: Option<Endpoint>,
     pub keepalive_seconds: Option<NonZeroU16>,
 }
 
@@ -68,13 +69,13 @@ fn deserialize_socket_address<'de, D: Deserializer<'de>>(deserializer: D) -> Res
     String::deserialize(deserializer)?.parse().map_err(|_| {
         serde::de::Error::custom(
             "expected an IP address and a port, such as 192.0.2.1:51820 or [2001:db8::1]:51820, \
-             host names are not supported",
+             host names are only supported in endpoint",
         )
     })
 }
 
-fn deserialize_endpoint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SocketAddr>, D::Error> {
-    deserialize_socket_address(deserializer).map(Some)
+fn deserialize_endpoint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Endpoint>, D::Error> {
+    String::deserialize(deserializer)?.parse().map(Some).map_err(serde::de::Error::custom)
 }
 
 fn default_mtu() -> u16 {
@@ -135,7 +136,7 @@ impl Config {
             peer.keepalive_seconds.is_none() || peer.endpoint.is_some(),
             "keepalive_seconds needs an endpoint"
         );
-        peer.endpoint.map_or(Ok(()), |endpoint| self.validate_endpoint(endpoint))
+        peer.endpoint.as_ref().map_or(Ok(()), |endpoint| self.validate_endpoint(endpoint))
     }
 
     fn reject_own_addresses(&self, peer: &PeerConfig) -> Result<()> {
@@ -149,24 +150,15 @@ impl Config {
         Ok(())
     }
 
-    fn validate_endpoint(&self, endpoint: SocketAddr) -> Result<()> {
-        let listen = self.interface.listen;
+    /// A host name can only be checked further once it is looked up, while the tunnel runs.
+    fn validate_endpoint(&self, endpoint: &Endpoint) -> Result<()> {
         ensure!(endpoint.port() != 0, "endpoint {endpoint} has no usable port");
-        ensure!(!endpoint.ip().is_unspecified(), "endpoint {endpoint} is not a peer address");
-        ensure!(
-            listen.is_ipv4() == endpoint.is_ipv4(),
-            "endpoint {endpoint} and listen address {listen} must both be IPv4 or both be IPv6"
-        );
-        ensure!(
-            !listen.ip().is_loopback() || endpoint.ip().is_loopback(),
-            "endpoint {endpoint} is unreachable while listening on {listen}, \
-             set listen to an address of this device or to 0.0.0.0"
-        );
-        ensure!(
-            !self.allowed_networks().any(|net| net.contains(endpoint.ip())),
-            "endpoint {endpoint} is inside allowed_ips, the tunnel would carry its own packets"
-        );
-        Ok(())
+        match endpoint {
+            Endpoint::Name(_) => Ok(()),
+            Endpoint::Address(address) => check_address(*address, self.interface.listen, |ip| {
+                self.allowed_networks().any(|net| net.contains(ip))
+            }),
+        }
     }
 }
 

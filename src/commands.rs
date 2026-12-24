@@ -10,7 +10,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use crate::cli::{Command, USAGE};
 use crate::config::{Config, reject_own_key};
 use crate::tun::SystemTun;
-use crate::tunnel::Tunnel;
+use crate::tunnel::{Environment, Tunnel};
 use crate::{keys, log};
 
 pub fn execute(command: Command) -> Result<()> {
@@ -49,7 +49,7 @@ fn run_peer(config_file: &Path) -> Result<()> {
     log::line(format_args!("interface {} is up with address {}", device.name(), addresses.join(" and ")));
     log::line(format_args!("listening on {listening_on}, press Ctrl+C to stop"));
 
-    let mut tunnel = Tunnel::new(device, socket, private_key, &config.peers)?;
+    let mut tunnel = Tunnel::new(device, socket, private_key, &config.peers, Environment::system())?;
     tunnel.run(&stop)?;
     log::line("stopped");
     Ok(())
