@@ -174,9 +174,18 @@ fn read_limited(path: &Path) -> Result<String> {
 fn describe_toml_error(error: &toml::de::Error, text: &str) -> anyhow::Error {
     let line =
         error.span().and_then(|span| text.get(..span.start)).map(|before| before.matches('\n').count() + 1);
+    let message = hide_quoted_value(error.message());
     match line {
-        Some(line) => anyhow!("line {line}: {}", error.message()),
-        None => anyhow!("{}", error.message()),
+        Some(line) => anyhow!("line {line}: {message}"),
+        None => anyhow!("{message}"),
+    }
+}
+
+/// Type errors repeat the value they found, for example `invalid type: string "..."`.
+fn hide_quoted_value(message: &str) -> String {
+    match (message.find('"'), message.rfind('"')) {
+        (Some(open), Some(close)) if open < close => format!("{}...{}", &message[..=open], &message[close..]),
+        _ => message.to_owned(),
     }
 }
 

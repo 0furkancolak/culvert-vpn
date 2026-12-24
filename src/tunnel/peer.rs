@@ -8,7 +8,7 @@ use boringtun::x25519::{PublicKey, StaticSecret};
 
 use super::DropReason;
 use crate::config::PeerConfig;
-use crate::keys;
+use crate::{keys, log};
 
 /// WireGuard message type of a cookie reply, the only reply sent before the sender is authenticated.
 const COOKIE_REPLY_TYPE: u8 = 3;
@@ -145,21 +145,21 @@ impl Peer {
     fn move_to(&mut self, sender: SocketAddr) {
         let previous = self.endpoint.replace(sender);
         if let Some(previous) = previous.filter(|previous| *previous != sender) {
-            eprintln!("peer {} moved from {previous} to {sender}", self.name);
+            log::line(format_args!("peer {} moved from {previous} to {sender}", self.name));
         }
     }
 
     fn note_session(&mut self) {
         if self.state != LinkState::Connected && self.has_session() {
             self.state = LinkState::Connected;
-            eprintln!("peer {} connected", self.name);
+            log::line(format_args!("peer {} connected", self.name));
         }
     }
 
     fn note_timeout(&mut self) {
         if self.state != LinkState::TimedOut {
             self.state = LinkState::TimedOut;
-            eprintln!("peer {} timed out", self.name);
+            log::line(format_args!("peer {} timed out", self.name));
         }
     }
 }

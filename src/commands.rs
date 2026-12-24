@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::net::UdpSocket;
 use std::path::Path;
 use std::sync::Arc;
@@ -8,51 +9,51 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::cli::{Command, USAGE};
 use crate::config::Config;
-use crate::keys;
 use crate::tun::SystemTun;
 use crate::tunnel::Tunnel;
+use crate::{keys, log};
 
 pub fn execute(command: Command) -> Result<()> {
     match command {
         Command::GenerateKey { key_file } => generate_key(&key_file),
         Command::ShowPublicKey { key_file } => show_public_key(&key_file),
         Command::RunPeer { config_file } => run_peer(&config_file),
-        Command::Help => {
-            println!("{USAGE}");
-            Ok(())
-        }
+        Command::Help => print_result(USAGE),
     }
 }
 
 fn generate_key(key_file: &Path) -> Result<()> {
     let private_key = keys::generate();
     keys::save_private_key(key_file, &private_key)?;
-    println!("{}", keys::encode_public_key(&keys::public_key_of(&private_key)));
-    Ok(())
+    print_result(&keys::encode_public_key(&keys::public_key_of(&private_key)))
 }
 
 fn show_public_key(key_file: &Path) -> Result<()> {
     let private_key = keys::load_private_key(key_file)?;
-    println!("{}", keys::encode_public_key(&keys::public_key_of(&private_key)));
-    Ok(())
+    print_result(&keys::encode_public_key(&keys::public_key_of(&private_key)))
 }
 
 fn run_peer(config_file: &Path) -> Result<()> {
     let config = Config::load(config_file)?;
-    let private_key = keys::load_private_key(&config.interface.private_key_file)?;
+    let private_key =
+        keys::load_private_key(&config.interface.private_key_file).context("cannot use private_key_file")?;
     let stop = stop_on_signals()?;
 
     let socket = UdpSocket::bind(config.interface.listen)
         .with_context(|| format!("cannot listen on {}", config.interface.listen))?;
     let listening_on = socket.local_addr()?;
     let device = SystemTun::create(&config)?;
-    eprintln!("interface {} is up with address {}", device.name(), config.interface.address);
-    eprintln!("listening on {listening_on}, press Ctrl+C to stop");
+    log::line(format_args!("interface {} is up with address {}", device.name(), config.interface.address));
+    log::line(format_args!("listening on {listening_on}, press Ctrl+C to stop"));
 
     let mut tunnel = Tunnel::new(device, socket, private_key, &config.peers)?;
     tunnel.run(&stop)?;
-    eprintln!("stopped");
+    log::line("stopped");
     Ok(())
+}
+
+fn print_result(text: &str) -> Result<()> {
+    writeln!(std::io::stdout(), "{text}").context("cannot write the result")
 }
 
 fn stop_on_signals() -> Result<Arc<AtomicBool>> {

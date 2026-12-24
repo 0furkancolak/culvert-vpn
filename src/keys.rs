@@ -40,11 +40,11 @@ pub fn save_private_key(path: &Path, key: &StaticSecret) -> Result<()> {
         .create_new(true)
         .mode(PRIVATE_KEY_MODE)
         .open(path)
-        .with_context(|| format!("cannot create private key file {}", path.display()))?;
+        .context("cannot create the private key file")?;
     write_key(&mut file, key).with_context(|| {
         // A half-written file would block the next attempt, and it holds no usable key.
         let _ = fs::remove_file(path);
-        format!("cannot write private key file {}", path.display())
+        "cannot write the private key file"
     })
 }
 
@@ -56,22 +56,18 @@ fn write_key(file: &mut File, key: &StaticSecret) -> std::io::Result<()> {
     file.sync_all()
 }
 
+/// Errors leave the path out, because it may be a private key put in the wrong place.
 pub fn load_private_key(path: &Path) -> Result<StaticSecret> {
-    let file =
-        File::open(path).with_context(|| format!("cannot open private key file {}", path.display()))?;
+    let file = File::open(path).context("cannot open the private key file")?;
     let mode = file.metadata()?.permissions().mode();
     ensure!(
         mode & GROUP_AND_OTHER_BITS == 0,
-        "private key file {} is accessible by other users, run: chmod 600 {0}",
-        path.display()
+        "the private key file is accessible by other users, fix it with chmod 600"
     );
 
     let mut text = Zeroizing::new(String::new());
-    file.take(MAX_KEY_FILE_SIZE)
-        .read_to_string(&mut text)
-        .with_context(|| format!("cannot read private key file {}", path.display()))?;
-    let mut bytes = decode_key(text.trim())
-        .with_context(|| format!("{} does not contain a valid private key", path.display()))?;
+    file.take(MAX_KEY_FILE_SIZE).read_to_string(&mut text).context("cannot read the private key file")?;
+    let mut bytes = decode_key(text.trim()).context("the private key file does not contain a valid key")?;
     let key = StaticSecret::from(bytes);
     bytes.zeroize();
     Ok(key)

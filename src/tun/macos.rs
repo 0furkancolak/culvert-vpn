@@ -32,6 +32,8 @@ impl SystemTun {
         let unit = config.interface.name.as_deref().map_or(Ok(ANY_UNIT), unit_from_name)?;
         let device = Self::open(unit).context("cannot create a utun interface (root is needed)")?;
         setup::run_all(&setup::macos_commands(&device.name, config))?;
+        // An early return drops the device, which removes the interface and its routes.
+        setup::macos_route_checks(&device.name, config).iter().try_for_each(setup::RouteCheck::run)?;
         Ok(device)
     }
 

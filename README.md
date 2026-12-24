@@ -98,6 +98,7 @@ uygulama <- TUN <- izinli IP kontrolü <- boringtun (çözer)  <- UDP <- karşı
 
 - **Tek döngü:** `poll` ile TUN ve UDP birlikte beklenir. Zamanlayıcılar 250 ms'de bir çalışır.
 - **İzinli IP:** Aynı tablo hem giden paketin alıcısını seçer hem gelen paketin kaynağını denetler. En uzun önek kazanır.
+- **Rota denetimi:** macOS'un `route add` komutu çakışan rotada da başarı bildirir. Bu yüzden rota eklendikten sonra trafiğin hangi arayüze gittiği sorulur, tünel değilse program hata verip kapanır. Linux'ta `ip route add` hatayı kendisi bildirir.
 - **Tekrar koruması:** `boringtun` her oturumda sayaç penceresi, el sıkışmada ise zaman damgası tutar.
 - **Adres değişikliği:** Yeni adres yalnızca doğrulanmış bir pakette kabul edilir. Sahte veya tekrar edilmiş paket adresi değiştiremez.
 - **El sıkışma seli:** Saniyede yaklaşık 50 el sıkışmadan sonra gönderenin adresini kanıtlaması istenir (WireGuard çerezi).
@@ -124,7 +125,7 @@ cargo test --test real_tun -- --ignored        # Linux'ta gerçek TUN ile, root 
 
 **Denenmedi:**
 
-- macOS üzerinde hiç çalıştırılmadı. `utun`, `ifconfig` ve `route` kısmı yazıldı. Linux'tan Apple Silicon hedefi için yalnızca tip denetiminden (`cargo clippy --target aarch64-apple-darwin`) geçti, bağlama adımı yapılmadı.
+- macOS üzerinde hiç çalıştırılmadı. `utun`, `ifconfig` ve `route` kısmı yazıldı. Rotanın gerçekten tünele gittiğini denetleyen kısım da Mac'ten alınmış çıktıyla değil, Apple'ın `route` kaynak koduna göre elle yazılmış örnekle sınandı. Linux'tan Apple Silicon hedefi için yalnızca tip denetiminden (`cargo clippy --target aarch64-apple-darwin`) geçti, bağlama adımı yapılmadı.
 - Gerçek iki cihaz arasında, NAT arkasında ve internet üzerinden denenmedi. Gerçek TUN denemeleri tek bir Linux makinesindeki ağ ad alanları arasında yapıldı.
 - Tünel içinde IPv6 trafiği gerçek arayüzle denenmedi.
 - Bilgisayar uykuya geçip uyandığındaki davranış denenmedi.

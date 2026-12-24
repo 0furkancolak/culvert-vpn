@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -42,11 +43,15 @@ impl Site {
     }
 
     fn start(&mut self, config: &str) {
-        fs::write(self.directory.join("peer.toml"), config).unwrap();
         let log = fs::File::create(self.directory.join("log")).unwrap();
+        self.start_logging_to(log, config);
+        self.wait_for_log("listening on");
+    }
+
+    fn start_logging_to(&mut self, log: impl Into<Stdio>, config: &str) {
+        fs::write(self.directory.join("peer.toml"), config).unwrap();
         let process = self.command(PROGRAM, &["run", "peer.toml"]).stderr(log).spawn().unwrap();
         self.process = Some(process);
-        self.wait_for_log("listening on");
     }
 
     fn log(&self) -> String {
@@ -64,8 +69,7 @@ impl Site {
     fn stop_with(&mut self, signal: &str) {
         let mut process = self.process.take().unwrap();
         succeed(Command::new("kill").args([signal, &process.id().to_string()]));
-        assert!(process.wait().unwrap().success(), "{}", self.log());
-        assert!(self.log().ends_with("stopped\n"), "{}", self.log());
+        assert!(process.wait().unwrap().success(), "the peer did not stop cleanly");
     }
 
     fn has_interface(&self, name: &str) -> bool {
@@ -107,6 +111,23 @@ fn connect_with_cable(left: &Site, right: &Site) {
     }
 }
 
+fn server_config(client_key: &str) -> String {
+    format!(
+        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.1/24\"\n\
+         listen = \"192.0.2.1:51820\"\nname = \"vpn0\"\n\
+         [[peer]]\npublic_key = \"{client_key}\"\nallowed_ips = [\"10.7.0.2/32\"]\n"
+    )
+}
+
+fn client_config(server_key: &str) -> String {
+    format!(
+        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.2/24\"\n\
+         listen = \"0.0.0.0:0\"\nname = \"vpn0\"\n\
+         [[peer]]\npublic_key = \"{server_key}\"\nallowed_ips = [\"10.7.0.0/24\"]\n\
+         endpoint = \"192.0.2.1:51820\"\n"
+    )
+}
+
 #[test]
 #[ignore = "needs root, /dev/net/tun, ip and ping"]
 fn real_interfaces_carry_pings_survive_roaming_and_disappear_on_stop() {
@@ -116,17 +137,8 @@ fn real_interfaces_carry_pings_survive_roaming_and_disappear_on_stop() {
     connect_with_cable(&server, &client);
     let (server_key, client_key) = (server.generate_key(), client.generate_key());
 
-    server.start(&format!(
-        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.1/24\"\n\
-         listen = \"192.0.2.1:51820\"\nname = \"vpn0\"\n\
-         [[peer]]\npublic_key = \"{client_key}\"\nallowed_ips = [\"10.7.0.2/32\"]\n"
-    ));
-    client.start(&format!(
-        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.2/24\"\n\
-         listen = \"0.0.0.0:0\"\nname = \"vpn0\"\n\
-         [[peer]]\npublic_key = \"{server_key}\"\nallowed_ips = [\"10.7.0.0/24\"]\n\
-         endpoint = \"192.0.2.1:51820\"\n"
-    ));
+    server.start(&server_config(&client_key));
+    client.start(&client_config(&server_key));
 
     assert!(client.ping(&["10.7.0.1"]), "{}\n{}", client.log(), server.log());
     assert!(server.ping(&["-s", "1392", "-M", "do", "10.7.0.2"]), "a full size packet was lost");
@@ -141,6 +153,27 @@ fn real_interfaces_carry_pings_survive_roaming_and_disappear_on_stop() {
 
     client.stop_with("-INT");
     server.stop_with("-TERM");
+    assert!(client.log().ends_with("stopped\n") && server.log().ends_with("stopped\n"));
     assert!(server.log().contains("source address not allowed"), "{}", server.log());
     assert!(!client.has_interface("vpn0") && !server.has_interface("vpn0"));
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn tunnel_keeps_running_when_nobody_reads_its_log() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("silent-server", directory.path());
+    let mut client = Site::new("silent-client", directory.path());
+    connect_with_cable(&server, &client);
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+
+    let (reader, writer) = std::io::pipe().unwrap();
+    server.start_logging_to(writer, &server_config(&client_key));
+    let first_lines: Vec<_> = BufReader::new(reader).lines().take(2).map(Result::unwrap).collect();
+    assert!(first_lines[1].starts_with("listening on"));
+
+    client.start(&client_config(&server_key));
+    assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
 }

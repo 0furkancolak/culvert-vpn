@@ -48,3 +48,45 @@ fn failing_command_is_reported_with_its_output() {
     let message = run_all(&[command]).unwrap_err().to_string();
     assert!(message.contains("`ls /no/such/path` failed: "), "{message}");
 }
+
+/// Written by hand after the format in Apple's `route.c`, not captured on a Mac.
+fn route_output(interface_line: &str) -> String {
+    format!(
+        "   route to: 192.168.5.0\ndestination: 192.168.5.0\n       mask: 255.255.255.0\n\
+         {interface_line}      flags: <UP,DONE,STATIC>\n recvpipe  sendpipe  ssthresh  rtt,msec\n"
+    )
+}
+
+fn only_route_check() -> RouteCheck {
+    let mut checks = macos_route_checks("utun7", &config("10.7.0.1/24", "\"192.168.5.9/24\""));
+    assert_eq!(checks.len(), 1);
+    checks.remove(0)
+}
+
+#[test]
+fn macos_looks_up_every_allowed_network() {
+    let config = config("10.7.0.1/24", "\"10.7.0.0/24\", \"fd00::5/64\"");
+    let lookups = macos_route_checks("utun7", &config).into_iter().map(|check| check.lookup).collect();
+    assert_eq!(lines(lookups), ["route -n get -inet 10.7.0.0", "route -n get -inet6 fd00::"]);
+}
+
+#[test]
+fn route_through_the_tunnel_is_accepted() {
+    only_route_check().verify(&route_output("  interface: utun7\n")).unwrap();
+}
+
+#[test]
+fn route_that_bypasses_the_tunnel_is_refused() {
+    for (output, actual) in [
+        (route_output("  interface: en0\n"), "en0"),
+        (route_output("  interface: utun70\n"), "utun70"),
+        (route_output(""), "no interface"),
+        (String::new(), "no interface"),
+    ] {
+        let message = only_route_check().verify(&output).unwrap_err().to_string();
+        assert_eq!(
+            message,
+            format!("traffic for 192.168.5.0/24 would not enter the tunnel, its route uses {actual}")
+        );
+    }
+}

@@ -69,12 +69,12 @@ impl FromStr for IpNet {
             Some((address, prefix)) => (address, Some(prefix)),
             None => (text, None),
         };
-        let address: IpAddr = address.parse().with_context(|| format!("invalid IP address in {text:?}"))?;
+        let address: IpAddr = address.parse().context("invalid IP address")?;
         let prefix = match prefix {
             Some(digits) if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
-                digits.parse().with_context(|| format!("invalid prefix length in {text:?}"))?
+                digits.parse().context("invalid prefix length")?
             }
-            Some(_) => bail!("invalid prefix length in {text:?}"),
+            Some(_) => bail!("invalid prefix length"),
             None => address_bits(address),
         };
         Self::new(address, prefix)

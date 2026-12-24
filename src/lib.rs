@@ -5,6 +5,7 @@ pub mod commands;
 pub mod config;
 pub mod ip_net;
 pub mod keys;
+pub mod log;
 pub mod routing;
 pub mod tun;
 pub mod tunnel;

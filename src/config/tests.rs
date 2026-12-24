@@ -91,11 +91,24 @@ fn peer_section_is_required() {
 }
 
 #[test]
-fn a_private_key_pasted_into_the_config_is_not_echoed() {
+fn a_private_key_pasted_into_any_field_is_not_echoed() {
     let secret = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
-    let message = error_of(&interface(&format!("private_key = \"{secret}\"")));
-    assert!(message.contains("private_key"), "{message}");
-    assert!(!message.contains(secret), "{message}");
+    for field in ["private_key", "mtu", "listen", "name"] {
+        let message =
+            error_of(&(interface(&format!("{field} = \"{secret}\"")) + &peer(FIRST_KEY, "\"10.7.0.2\"", "")));
+        assert!(!message.contains(secret), "{field}: {message}");
+    }
+    for field in ["endpoint", "keepalive_seconds"] {
+        let extra = format!("{field} = \"{secret}\"");
+        let message = error_of(&(interface("") + &peer(FIRST_KEY, "\"10.7.0.2\"", &extra)));
+        assert!(!message.contains(secret), "{field}: {message}");
+    }
+    let as_address = interface("").replace("10.7.0.1/24", secret);
+    let as_allowed_ip = interface("") + &peer(FIRST_KEY, &format!("\"{secret}\""), "");
+    for text in [as_address, as_allowed_ip] {
+        let message = error_of(&text);
+        assert!(message.contains("invalid") && !message.contains(secret), "{message}");
+    }
 }
 
 #[test]

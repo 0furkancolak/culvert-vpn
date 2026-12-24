@@ -16,9 +16,9 @@ use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 
 use crate::config::PeerConfig;
-use crate::keys;
 use crate::routing::{AllowedIps, PeerId};
 use crate::tun::TunDevice;
+use crate::{keys, log};
 
 mod drops;
 mod peer;
@@ -196,7 +196,7 @@ impl<D: TunDevice> Tunnel<D> {
 
     fn report_drops(&mut self) {
         if let Some(report) = self.link.drops.take_report() {
-            eprintln!("{report}");
+            log::line(report);
         }
     }
 }

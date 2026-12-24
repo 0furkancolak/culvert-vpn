@@ -3,7 +3,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 fn culvert_vpn(arguments: &[&str], directory: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_culvert-vpn")).args(arguments).current_dir(directory).output().unwrap()
@@ -59,4 +59,36 @@ fn help_goes_to_stdout_and_usage_errors_to_stderr() {
     let wrong = culvert_vpn(&["dance"], directory.path());
     assert!(!wrong.status.success());
     assert!(text(&wrong.stderr).contains("unknown command"));
+}
+
+#[test]
+fn a_private_key_given_as_the_key_path_is_not_printed() {
+    let directory = tempfile::tempdir().unwrap();
+    let public_key = culvert_vpn(&["genkey", "a.key"], directory.path()).stdout;
+    let secret = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
+    let config = format!(
+        "[interface]\nprivate_key_file = \"{secret}\"\naddress = \"10.7.0.1/24\"\n\
+         [[peer]]\npublic_key = \"{}\"\nallowed_ips = [\"10.7.0.2\"]\n",
+        text(&public_key).trim()
+    );
+    fs::write(directory.path().join("peer.toml"), config).unwrap();
+    let output = culvert_vpn(&["run", "peer.toml"], directory.path());
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(message.contains("private_key_file") && !message.contains(secret), "{message}");
+}
+
+#[test]
+fn closed_stderr_does_not_cause_a_panic() {
+    let directory = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_culvert-vpn"))
+        .args(["run", "none.toml"])
+        .current_dir(directory.path())
+        .stdin(Stdio::null())
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
 }
