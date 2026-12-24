@@ -1,4 +1,4 @@
-# mini-vpn
+# culvert-vpn
 
 İki cihaz arasında şifreli tünel kurar (küçük Tailscale).
 
