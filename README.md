@@ -84,10 +84,19 @@ Tünel açıkken ikinci cihazdan `ping 10.7.0.1` ile denenebilir.
 | `name` | Arayüz adı. macOS'ta `utun7` gibi olmalıdır | ilk boş ad |
 | `public_key` | Karşı cihazın açık anahtarı | zorunlu |
 | `allowed_ips` | Karşı cihazın kullanabileceği adresler. Bu adreslere giden trafik de ona yönlenir | zorunlu |
-| `endpoint` | Karşı cihazın bilinen `IP:port` adresi. En az bir tarafta gerekir | yok |
-| `keepalive_seconds` | Bağlantıyı baştan kurar ve bu aralıkla açık tutar. NAT arkasındaki cihaz için yararlıdır | kapalı |
+| `endpoint` | Karşı cihazın bilinen `IP:port` adresi. En az bir tarafta gerekir. Yazılıysa bağlantı açılışta kurulur | yok |
+| `keepalive_seconds` | Bağlantıyı bu aralıkla açık tutar ve karşı taraf yanıt vermezse denemeyi sürdürür. NAT arkasındaki cihaz için yararlıdır | kapalı |
 
 `listen` güvenlik için yalnızca bu bilgisayarı dinler. Başka bir cihaza bağlanırken yukarıdaki örneklerdeki gibi bir ağ adresi yazılması gerekir.
+
+### Bağlantı kurulmazsa
+
+`endpoint` yazan taraf 15 saniye yanıt alamazsa denetlenecekleri bir kez yazar: iki cihazın açık anahtarları, adres ile port ve güvenlik duvarı. Yaklaşık 90 saniye sonra denemeyi bırakır, tünele yeni trafik gelince yeniden dener. `keepalive_seconds` açıksa denemeyi sürdürür.
+
+Karşı taraftaki kayıtlar da nedeni gösterir:
+
+- `unknown peer (last from ADRES)`: bağlanan cihazın açık anahtarı bu cihazın ayarında yok.
+- `invalid or not authentic (last from ADRES)`: bağlanan cihaz bu cihazın açık anahtarını yanlış yazmış olabilir. Bu cihaz yeni yeniden başladıysa eski oturumun paketleri de kısa süre böyle görünür.
 
 ## Nasıl çalışır
 
@@ -102,7 +111,7 @@ uygulama <- TUN <- izinli IP kontrolü <- boringtun (çözer)  <- UDP <- karşı
 - **Tekrar koruması:** `boringtun` her oturumda sayaç penceresi, el sıkışmada ise zaman damgası tutar.
 - **Adres değişikliği:** Yeni adres yalnızca doğrulanmış bir pakette kabul edilir. Sahte veya tekrar edilmiş paket adresi değiştiremez.
 - **El sıkışma seli:** Saniyede yaklaşık 50 el sıkışmadan sonra gönderenin adresini kanıtlaması istenir (WireGuard çerezi).
-- **Kayıtlar:** Düşen paketler tek tek değil, 10 saniyede bir nedenlerine göre toplam olarak yazılır.
+- **Kayıtlar:** Düşen paketler tek tek değil, 10 saniyede bir nedenlerine göre toplam olarak, son gönderenin adresiyle yazılır.
 
 | Dosya | Görevi |
 | --- | --- |
@@ -117,9 +126,10 @@ uygulama <- TUN <- izinli IP kontrolü <- boringtun (çözer)  <- UDP <- karşı
 ```sh
 cargo test                                     # root gerekmez, yalnızca 127.0.0.1 kullanır
 cargo test --test real_tun -- --ignored        # Linux'ta gerçek TUN ile, root olarak
+cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 dakika sürer
 ```
 
-İkinci komut iki ağ ad alanı açar, gerçek arayüzler üzerinden ping atar, cihazın adresini değiştirir ve durdurunca geride arayüz ve süreç kalmadığını denetler. CI'da çalışmaz, geliştirme ortamında elle çalıştırıldı.
+İkinci komut ağ ad alanları açar, gerçek arayüzler üzerinden ping atar, cihazın adresini değiştirir ve durdurunca geride arayüz ve süreç kalmadığını denetler. İkinci ve üçüncü komut CI'da çalışmaz, geliştirme ortamında elle çalıştırıldı.
 
 ## Sınırlar
 
@@ -132,11 +142,12 @@ cargo test --test real_tun -- --ignored        # Linux'ta gerçek TUN ile, root 
 
 **Yok:**
 
+- `endpoint` yazılmamış taraf yeniden başlarsa bağlantıyı kendisi kuramaz. Karşı taraf eski oturumla göndermeyi sürdürür ve durumu yaklaşık 15 saniye sonra fark edip yeniden bağlanır, bu sürede trafik kaybolur. Adresi sabit olan iki cihazda `endpoint` alanı iki tarafa da yazılırsa bu bekleme olmaz.
 - NAT delme, aktarma sunucusu ve cihaz keşfi yok. En az bir cihazın adresi diğerinden erişilebilir olmalıdır.
 - Bütün trafiği tünelden geçirme (`0.0.0.0/0`) yok, ayar dosyasında reddedilir. Aynı sonucu veren `/1` ağları da önerilmez.
 - Sistemdeki daha dar bir rota her zaman öncelik alır. İzinli bir ağın ortasındaki bir parça için böyle bir rota varsa o parçanın trafiği **tünele girmeden, şifresiz gider** ve program bunu fark etmez. macOS'ta yalnızca ağın ilk ve son adresi açılışta bir kez denetlenir, Linux'ta bu denetim yoktur. Sonradan eklenen rotalar iki sistemde de izlenmez.
 - Dış adresi `allowed_ips` içinde kalan cihazla konuşulmaz, çünkü tünel kendi paketlerini taşımaya başlardı.
-- `endpoint` alan adı kabul etmez, IP adresi gerekir. İki uç da IPv4 veya ikisi de IPv6 olmalıdır.
+- `endpoint` ve `listen` alan adı kabul etmez, IP adresi gerekir. İki uç da IPv4 veya ikisi de IPv6 olmalıdır.
 - Arayüze tek adres verilir, DNS ayarı yapılmaz.
 - Ayar dosyası çalışırken yeniden okunmaz.
 - Tek iş parçacığı kullanılır, hız için iyileştirme yapılmadı.

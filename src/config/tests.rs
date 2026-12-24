@@ -127,3 +127,14 @@ fn key_path_is_relative_to_the_config_file() {
     let config = Config::load(&path).unwrap();
     assert_eq!(config.interface.private_key_file, directory.path().join("private.key"));
 }
+
+#[test]
+fn host_names_are_answered_with_an_example_address() {
+    let endpoint = peer(FIRST_KEY, "\"10.7.0.2\"", "endpoint = \"vpn.example.com:51820\"");
+    let valid_peer = peer(FIRST_KEY, "\"10.7.0.2\"", "");
+    for text in [interface("") + &endpoint, interface("listen = \"localhost:51820\"") + &valid_peer] {
+        let message = error_of(&text);
+        assert!(message.contains("such as 192.0.2.1:51820"), "{message}");
+        assert!(message.contains("host names are not supported"), "{message}");
+    }
+}

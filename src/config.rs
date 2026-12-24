@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use boringtun::x25519::PublicKey;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::ip_net::IpNet;
 use crate::keys::{deserialize_public_key, short_name};
@@ -33,7 +33,7 @@ pub struct Config {
 pub struct InterfaceConfig {
     pub private_key_file: PathBuf,
     pub address: IpNet,
-    #[serde(default = "default_listen")]
+    #[serde(default = "default_listen", deserialize_with = "deserialize_socket_address")]
     pub listen: SocketAddr,
     #[serde(default = "default_mtu")]
     pub mtu: u16,
@@ -46,12 +46,32 @@ pub struct PeerConfig {
     #[serde(deserialize_with = "deserialize_public_key")]
     pub public_key: PublicKey,
     pub allowed_ips: Vec<IpNet>,
+    #[serde(default, deserialize_with = "deserialize_endpoint")]
     pub endpoint: Option<SocketAddr>,
     pub keepalive_seconds: Option<NonZeroU16>,
 }
 
+/// A device cannot be its own peer. This is usually the wrong public key pasted into the file.
+pub fn reject_own_key(peers: &[PeerConfig], own_key: &PublicKey) -> Result<()> {
+    ensure!(peers.iter().all(|peer| peer.public_key != *own_key), "a peer has this device's own public key");
+    Ok(())
+}
+
 fn default_listen() -> SocketAddr {
     DEFAULT_LISTEN
+}
+
+fn deserialize_socket_address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SocketAddr, D::Error> {
+    String::deserialize(deserializer)?.parse().map_err(|_| {
+        serde::de::Error::custom(
+            "expected an IP address and a port, such as 192.0.2.1:51820 or [2001:db8::1]:51820, \
+             host names are not supported",
+        )
+    })
+}
+
+fn deserialize_endpoint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SocketAddr>, D::Error> {
+    deserialize_socket_address(deserializer).map(Some)
 }
 
 fn default_mtu() -> u16 {

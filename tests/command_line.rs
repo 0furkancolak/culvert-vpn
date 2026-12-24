@@ -92,3 +92,42 @@ fn closed_stderr_does_not_cause_a_panic() {
         .unwrap();
     assert_eq!(status.code(), Some(1));
 }
+
+#[test]
+fn own_public_key_is_refused_before_an_interface_is_created() {
+    let directory = tempfile::tempdir().unwrap();
+    let public_key = culvert_vpn(&["genkey", "a.key"], directory.path()).stdout;
+    let config = format!(
+        "[interface]\nprivate_key_file = \"a.key\"\naddress = \"10.7.0.1/24\"\nlisten = \"127.0.0.1:0\"\n\
+         [[peer]]\npublic_key = \"{}\"\nallowed_ips = [\"10.7.0.2\"]\n",
+        text(&public_key).trim()
+    );
+    fs::write(directory.path().join("peer.toml"), config).unwrap();
+    let output = culvert_vpn(&["run", "peer.toml"], directory.path());
+    assert_eq!(text(&output.stderr), "error: a peer has this device's own public key\n");
+}
+
+#[test]
+fn version_is_printed() {
+    let directory = tempfile::tempdir().unwrap();
+    for option in ["--version", "-V"] {
+        let output = culvert_vpn(&[option], directory.path());
+        assert!(output.status.success());
+        assert_eq!(text(&output.stdout), concat!("culvert-vpn ", env!("CARGO_PKG_VERSION"), "\n"));
+    }
+}
+
+#[test]
+fn every_command_shows_help_and_refuses_unknown_options() {
+    let directory = tempfile::tempdir().unwrap();
+    for command in ["genkey", "pubkey", "run"] {
+        for option in ["--help", "-h"] {
+            let output = culvert_vpn(&[command, option], directory.path());
+            assert!(output.status.success(), "{command} {option}");
+            assert!(text(&output.stdout).contains("Usage:"));
+        }
+        let output = culvert_vpn(&[command, "--verbose"], directory.path());
+        assert!(text(&output.stderr).contains("unknown option"), "{command}");
+    }
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0, "an option became a file");
+}

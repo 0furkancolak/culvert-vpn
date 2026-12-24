@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use boringtun::noise::handshake::parse_handshake_anon;
 use boringtun::noise::rate_limiter::RateLimiter;
 use boringtun::noise::{HandshakeInit, Packet, TunnResult};
@@ -15,7 +15,7 @@ use boringtun::x25519::{PublicKey, StaticSecret};
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 
-use crate::config::PeerConfig;
+use crate::config::{PeerConfig, reject_own_key};
 use crate::routing::{AllowedIps, PeerId};
 use crate::tun::TunDevice;
 use crate::{keys, log};
@@ -63,10 +63,7 @@ impl<D: TunDevice> Tunnel<D> {
     ) -> Result<Self> {
         socket.set_nonblocking(true).context("cannot make the UDP socket non-blocking")?;
         let gate = Gate::new(private_key);
-        ensure!(
-            peers.iter().all(|peer| peer.public_key != gate.public_key),
-            "a peer has this device's own public key"
-        );
+        reject_own_key(peers, &gate.public_key)?;
         Ok(Self {
             device,
             link: Link { socket, drops: Drops::default() },
@@ -148,7 +145,7 @@ impl<D: TunDevice> Tunnel<D> {
             match ignore_would_block(self.link.socket.recv_from(&mut self.input)) {
                 Ok(Some((length, sender))) => {
                     if let Err(reason) = self.receive_datagram(length, sender) {
-                        self.link.drops.count(reason);
+                        self.link.drops.count_from(sender, reason);
                     }
                 }
                 Ok(None) => break,

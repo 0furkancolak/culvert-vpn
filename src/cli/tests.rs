@@ -15,7 +15,9 @@ fn recognizes_every_command() {
 
 #[test]
 fn rejects_missing_extra_and_unknown_arguments() {
-    for words in [&[][..], &["run"], &["genkey", "a", "b"], &["connect", "a"]] {
+    for words in
+        [&[][..], &["run"], &["genkey", "a", "b"], &["connect", "a"], &["run", "-x"], &["--version", "a"]]
+    {
         let message = parse_words(words).unwrap_err().to_string();
         assert!(message.contains("Usage:"), "no usage text for {words:?}");
     }

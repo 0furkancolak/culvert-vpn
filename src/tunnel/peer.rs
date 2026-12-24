@@ -1,5 +1,6 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use boringtun::noise::errors::WireGuardError;
 use boringtun::noise::rate_limiter::RateLimiter;
@@ -13,9 +14,13 @@ use crate::{keys, log};
 /// WireGuard message type of a cookie reply, the only reply sent before the sender is authenticated.
 const COOKIE_REPLY_TYPE: u8 = 3;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// How long a first connection may take before the user is told what to check.
+const PATIENCE_FOR_FIRST_ANSWER: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LinkState {
-    Waiting,
+    Idle,
+    Trying { since: Instant },
     Connected,
     TimedOut,
 }
@@ -34,6 +39,8 @@ pub struct Peer {
     endpoint: Option<SocketAddr>,
     keeps_alive: bool,
     state: LinkState,
+    has_ever_connected: bool,
+    was_silence_reported: bool,
 }
 
 impl Peer {
@@ -50,7 +57,9 @@ impl Peer {
             protocol: Tunn::new(own_key, config.public_key, None, keepalive, index, Some(handshake_limiter)),
             endpoint: config.endpoint,
             keeps_alive: keepalive.is_some(),
-            state: LinkState::Waiting,
+            state: LinkState::Idle,
+            has_ever_connected: false,
+            was_silence_reported: false,
         }
     }
 
@@ -65,9 +74,7 @@ impl Peer {
         output: &'a mut [u8],
     ) -> Result<Option<(&'a [u8], SocketAddr)>, DropReason> {
         let endpoint = self.endpoint.ok_or(DropReason::PeerAddressUnknown)?;
-        if self.state == LinkState::TimedOut {
-            self.state = LinkState::Waiting;
-        }
+        self.note_attempt();
         match self.protocol.encapsulate(packet, output) {
             TunnResult::WriteToNetwork(datagram) => Ok(Some((datagram, endpoint))),
             TunnResult::Err(error) => Err(error.into()),
@@ -110,10 +117,11 @@ impl Peer {
         }
     }
 
-    /// Starts a handshake right away if this side is the one that keeps the connection open.
+    /// Starts a handshake without waiting for traffic, if the peer's address is known. A peer that
+    /// still holds a session from before this program restarted would otherwise send into the void.
     pub fn start<'a>(&mut self, output: &'a mut [u8]) -> Option<(&'a [u8], SocketAddr)> {
-        let endpoint = self.endpoint.filter(|_| self.keeps_alive)?;
-        self.state = LinkState::Waiting;
+        let endpoint = self.endpoint?;
+        self.note_attempt();
         match self.protocol.format_handshake_initiation(output, false) {
             TunnResult::WriteToNetwork(datagram) => Some((datagram, endpoint)),
             _ => None,
@@ -132,10 +140,12 @@ impl Peer {
             _ => false,
         };
         if !is_expired {
+            self.take_silence_report(Instant::now()).into_iter().for_each(log::line);
             return None;
         }
-        self.note_timeout();
-        self.start(output)
+        self.take_timeout_report().into_iter().for_each(log::line);
+        // Without keepalive the protocol's limit stands, and only new traffic tries again.
+        if self.keeps_alive { self.start(output) } else { None }
     }
 
     fn has_session(&self) -> bool {
@@ -152,14 +162,42 @@ impl Peer {
     fn note_session(&mut self) {
         if self.state != LinkState::Connected && self.has_session() {
             self.state = LinkState::Connected;
+            self.has_ever_connected = true;
             log::line(format_args!("peer {} connected", self.name));
         }
     }
 
-    fn note_timeout(&mut self) {
-        if self.state != LinkState::TimedOut {
-            self.state = LinkState::TimedOut;
-            log::line(format_args!("peer {} timed out", self.name));
+    fn note_attempt(&mut self) {
+        if matches!(self.state, LinkState::Idle | LinkState::TimedOut) {
+            self.state = LinkState::Trying { since: Instant::now() };
+        }
+    }
+
+    /// Advice for a connection that never worked, given once.
+    fn take_silence_report(&mut self, now: Instant) -> Option<String> {
+        let LinkState::Trying { since } = self.state else { return None };
+        let is_too_early = now.duration_since(since) < PATIENCE_FOR_FIRST_ANSWER;
+        if self.has_ever_connected || self.was_silence_reported || is_too_early {
+            return None;
+        }
+        self.was_silence_reported = true;
+        let endpoint = self.endpoint?;
+        Some(format!(
+            "peer {} has not answered at {endpoint} yet, check the public keys on both devices, \
+             the endpoint address and port, and firewalls",
+            self.name
+        ))
+    }
+
+    fn take_timeout_report(&mut self) -> Option<String> {
+        let previous = std::mem::replace(&mut self.state, LinkState::TimedOut);
+        match previous {
+            LinkState::Idle | LinkState::TimedOut => None,
+            LinkState::Trying { .. } if !self.has_ever_connected => {
+                let next_step = if self.keeps_alive { "still trying" } else { "new traffic will try again" };
+                Some(format!("peer {} has never answered, {next_step}", self.name))
+            }
+            LinkState::Trying { .. } | LinkState::Connected => Some(format!("peer {} timed out", self.name)),
         }
     }
 }
@@ -167,3 +205,6 @@ impl Peer {
 fn is_cookie_reply(datagram: &[u8]) -> bool {
     datagram.first() == Some(&COOKIE_REPLY_TYPE)
 }
+
+#[cfg(test)]
+mod tests;

@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::cli::{Command, USAGE};
-use crate::config::Config;
+use crate::config::{Config, reject_own_key};
 use crate::tun::SystemTun;
 use crate::tunnel::Tunnel;
 use crate::{keys, log};
@@ -18,6 +18,7 @@ pub fn execute(command: Command) -> Result<()> {
         Command::GenerateKey { key_file } => generate_key(&key_file),
         Command::ShowPublicKey { key_file } => show_public_key(&key_file),
         Command::RunPeer { config_file } => run_peer(&config_file),
+        Command::Version => print_result(concat!("culvert-vpn ", env!("CARGO_PKG_VERSION"))),
         Command::Help => print_result(USAGE),
     }
 }
@@ -37,6 +38,7 @@ fn run_peer(config_file: &Path) -> Result<()> {
     let config = Config::load(config_file)?;
     let private_key =
         keys::load_private_key(&config.interface.private_key_file).context("cannot use private_key_file")?;
+    reject_own_key(&config.peers, &keys::public_key_of(&private_key))?;
     let stop = stop_on_signals()?;
 
     let socket = UdpSocket::bind(config.interface.listen)

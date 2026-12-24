@@ -327,6 +327,41 @@ fn keepalive_connects_without_traffic_and_run_stops_on_request() {
     assert!(stopping_since.elapsed() < Duration::from_secs(2));
 }
 
+/// Runs Alice's real loop in a thread while the returned socket stands in for Bob.
+fn run_alice_against_silent_bob(running_time: Duration) -> Vec<Duration> {
+    let bob_socket = loopback_socket();
+    bob_socket.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+    let bob_as_peer = peer(&keys::generate(), "10.7.0.2", Some(bob_socket.local_addr().unwrap()));
+    let mut alice = Node::new(&keys::generate(), &[bob_as_peer]);
+    let stop = Arc::new(AtomicBool::new(false));
+    let alice_stop = Arc::clone(&stop);
+    let running = thread::spawn(move || alice.tunnel.run(&alice_stop));
+
+    let started = Instant::now();
+    let mut arrivals = Vec::new();
+    while started.elapsed() < running_time {
+        if bob_socket.recv(&mut [0; 2048]).is_ok() {
+            arrivals.push(started.elapsed());
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    running.join().unwrap().unwrap();
+    arrivals
+}
+
+#[test]
+fn a_known_endpoint_is_contacted_at_start_without_keepalive() {
+    assert_eq!(run_alice_against_silent_bob(Duration::from_secs(1)).len(), 1);
+}
+
+#[test]
+#[ignore = "takes 110 seconds"]
+fn an_unreachable_peer_is_left_alone_after_the_protocol_limit() {
+    let arrivals = run_alice_against_silent_bob(Duration::from_secs(110));
+    assert!((10..=20).contains(&arrivals.len()), "{arrivals:?}");
+    assert!(arrivals.iter().all(|arrival| *arrival < Duration::from_secs(95)), "{arrivals:?}");
+}
+
 #[test]
 fn own_public_key_is_refused_as_a_peer() {
     let key = keys::generate();

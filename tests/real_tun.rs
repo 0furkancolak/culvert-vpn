@@ -11,7 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_culvert-vpn");
-const PATIENCE: Duration = Duration::from_secs(10);
+/// Longer than the delay before a peer that never answered is explained.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A network namespace with one running peer. Dropping it leaves neither behind.
 struct Site {
@@ -174,6 +175,33 @@ fn tunnel_keeps_running_when_nobody_reads_its_log() {
 
     client.start(&client_config(&server_key));
     assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn restarted_client_is_reachable_at_once_and_a_wrong_key_is_explained() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("restart-server", directory.path());
+    let mut client = Site::new("restart-client", directory.path());
+    connect_with_cable(&server, &client);
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+    server.start(&server_config(&client_key));
+    client.start(&client_config(&server_key));
+    assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
+
+    client.stop_with("-INT");
+    client.start(&client_config(&server_key));
+    client.wait_for_log("connected");
+    assert!(server.ping(&["10.7.0.2"]), "the server still used the old session");
+
+    client.stop_with("-INT");
+    fs::remove_file(client.directory.join("private.key")).unwrap();
+    client.generate_key();
+    client.start(&client_config(&server_key));
+    server.wait_for_log("unknown peer (last from 192.0.2.2:");
+    client.wait_for_log("has not answered at 192.0.2.1:51820 yet, check the public keys");
     client.stop_with("-INT");
     server.stop_with("-TERM");
 }

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::SocketAddr;
 
 use boringtun::noise::errors::WireGuardError;
 
@@ -50,13 +51,34 @@ impl fmt::Display for DropReason {
 #[derive(Default)]
 pub struct Drops {
     total: BTreeMap<DropReason, u64>,
-    unreported: BTreeMap<DropReason, u64>,
+    unreported: BTreeMap<DropReason, RecentDrops>,
+}
+
+#[derive(Default)]
+struct RecentDrops {
+    count: u64,
+    last_sender: Option<SocketAddr>,
+}
+
+impl RecentDrops {
+    fn describe(&self, reason: DropReason) -> String {
+        match self.last_sender {
+            Some(sender) => format!("{} {reason} (last from {sender})", self.count),
+            None => format!("{} {reason}", self.count),
+        }
+    }
 }
 
 impl Drops {
     pub fn count(&mut self, reason: DropReason) {
         *self.total.entry(reason).or_default() += 1;
-        *self.unreported.entry(reason).or_default() += 1;
+        self.unreported.entry(reason).or_default().count += 1;
+    }
+
+    /// Counts a drop and remembers who sent the datagram. Only the last sender is kept.
+    pub fn count_from(&mut self, sender: SocketAddr, reason: DropReason) {
+        self.count(reason);
+        self.unreported.entry(reason).or_default().last_sender = Some(sender);
     }
 
     pub fn total(&self, reason: DropReason) -> u64 {
@@ -66,7 +88,7 @@ impl Drops {
     /// Describes the drops since the previous call.
     pub fn take_report(&mut self) -> Option<String> {
         let recent = std::mem::take(&mut self.unreported);
-        let parts: Vec<String> = recent.iter().map(|(reason, count)| format!("{count} {reason}")).collect();
+        let parts: Vec<String> = recent.iter().map(|(reason, drops)| drops.describe(*reason)).collect();
         (!parts.is_empty()).then(|| format!("dropped packets: {}", parts.join(", ")))
     }
 }
