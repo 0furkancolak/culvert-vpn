@@ -1,0 +1,146 @@
+//! Two real peers in separate network namespaces, joined by a virtual cable.
+//!
+//! Run as root: `cargo test --test real_tun -- --ignored`
+#![cfg(target_os = "linux")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_mini-vpn");
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A network namespace with one running peer. Dropping it leaves neither behind.
+struct Site {
+    namespace: String,
+    directory: PathBuf,
+    process: Option<Child>,
+}
+
+impl Site {
+    fn new(role: &str, directory: &Path) -> Self {
+        let namespace = format!("mini-vpn-{role}-{}", std::process::id());
+        succeed(Command::new("ip").args(["netns", "add", &namespace]));
+        let directory = directory.join(role);
+        fs::create_dir(&directory).unwrap();
+        Self { namespace, directory, process: None }
+    }
+
+    fn command(&self, program: &str, arguments: &[&str]) -> Command {
+        let mut command = Command::new("ip");
+        command
+            .args(["netns", "exec", &self.namespace, program])
+            .args(arguments)
+            .current_dir(&self.directory);
+        command
+    }
+
+    fn generate_key(&self) -> String {
+        succeed(&mut self.command(PROGRAM, &["genkey", "private.key"])).trim().to_owned()
+    }
+
+    fn start(&mut self, config: &str) {
+        fs::write(self.directory.join("peer.toml"), config).unwrap();
+        let log = fs::File::create(self.directory.join("log")).unwrap();
+        let process = self.command(PROGRAM, &["run", "peer.toml"]).stderr(log).spawn().unwrap();
+        self.process = Some(process);
+        self.wait_for_log("listening on");
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.directory.join("log")).unwrap()
+    }
+
+    fn wait_for_log(&self, text: &str) {
+        let deadline = Instant::now() + PATIENCE;
+        while !self.log().contains(text) {
+            assert!(Instant::now() < deadline, "{text:?} never appeared in:\n{}", self.log());
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn stop_with(&mut self, signal: &str) {
+        let mut process = self.process.take().unwrap();
+        succeed(Command::new("kill").args([signal, &process.id().to_string()]));
+        assert!(process.wait().unwrap().success(), "{}", self.log());
+        assert!(self.log().ends_with("stopped\n"), "{}", self.log());
+    }
+
+    fn has_interface(&self, name: &str) -> bool {
+        run(&mut self.command("ip", &["link", "show", name])).status.success()
+    }
+
+    fn ping(&self, arguments: &[&str]) -> bool {
+        run(self.command("ping", &["-c", "3", "-i", "0.2", "-W", "2"]).args(arguments)).status.success()
+    }
+}
+
+impl Drop for Site {
+    fn drop(&mut self) {
+        if let Some(process) = &mut self.process {
+            let _ = process.kill();
+            let _ = process.wait();
+        }
+        let _ = Command::new("ip").args(["netns", "delete", &self.namespace]).status();
+    }
+}
+
+fn run(command: &mut Command) -> Output {
+    command.stdin(Stdio::null()).output().unwrap()
+}
+
+fn succeed(command: &mut Command) -> String {
+    let output = run(command);
+    assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn connect_with_cable(left: &Site, right: &Site) {
+    let cable = ["link", "add", "cable", "netns", &left.namespace, "type", "veth"];
+    let far_end = ["peer", "name", "cable", "netns", &right.namespace];
+    succeed(Command::new("ip").args(cable).args(far_end));
+    for (site, address) in [(left, "192.0.2.1/24"), (right, "192.0.2.2/24")] {
+        succeed(&mut site.command("ip", &["address", "add", address, "dev", "cable"]));
+        succeed(&mut site.command("ip", &["link", "set", "cable", "up"]));
+    }
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn real_interfaces_carry_pings_survive_roaming_and_disappear_on_stop() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("server", directory.path());
+    let mut client = Site::new("client", directory.path());
+    connect_with_cable(&server, &client);
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+
+    server.start(&format!(
+        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.1/24\"\n\
+         listen = \"192.0.2.1:51820\"\nname = \"vpn0\"\n\
+         [[peer]]\npublic_key = \"{client_key}\"\nallowed_ips = [\"10.7.0.2/32\"]\n"
+    ));
+    client.start(&format!(
+        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.2/24\"\n\
+         listen = \"0.0.0.0:0\"\nname = \"vpn0\"\n\
+         [[peer]]\npublic_key = \"{server_key}\"\nallowed_ips = [\"10.7.0.0/24\"]\n\
+         endpoint = \"192.0.2.1:51820\"\n"
+    ));
+
+    assert!(client.ping(&["10.7.0.1"]), "{}\n{}", client.log(), server.log());
+    assert!(server.ping(&["-s", "1392", "-M", "do", "10.7.0.2"]), "a full size packet was lost");
+
+    succeed(&mut client.command("ip", &["address", "delete", "192.0.2.2/24", "dev", "cable"]));
+    succeed(&mut client.command("ip", &["address", "add", "192.0.2.3/24", "dev", "cable"]));
+    assert!(client.ping(&["10.7.0.1"]), "the tunnel did not survive a new client address");
+    server.wait_for_log("to 192.0.2.3:");
+
+    succeed(&mut client.command("ip", &["address", "add", "10.7.0.66/32", "dev", "vpn0"]));
+    assert!(!client.ping(&["-I", "10.7.0.66", "10.7.0.1"]), "a source outside allowed_ips was accepted");
+
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
+    assert!(server.log().contains("source address not allowed"), "{}", server.log());
+    assert!(!client.has_interface("vpn0") && !server.has_interface("vpn0"));
+}
