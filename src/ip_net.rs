@@ -43,6 +43,20 @@ impl IpNet {
         Self { address, prefix: self.prefix }
     }
 
+    /// The highest address of the network, with every host bit set.
+    pub fn last_address(&self) -> IpAddr {
+        match self.address {
+            IpAddr::V4(v4) => {
+                let mask = u32::MAX.checked_shl(self.host_bits()).unwrap_or(0);
+                IpAddr::V4(Ipv4Addr::from_bits(v4.to_bits() | !mask))
+            }
+            IpAddr::V6(v6) => {
+                let mask = u128::MAX.checked_shl(self.host_bits()).unwrap_or(0);
+                IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() | !mask))
+            }
+        }
+    }
+
     pub fn contains(&self, address: IpAddr) -> bool {
         address.is_ipv4() == self.address.is_ipv4()
             && Self { address, prefix: self.prefix }.network() == self.network()

@@ -39,3 +39,11 @@ fn contains_checks_prefix_and_address_family() {
     assert!(net("0.0.0.0/0").contains(ip("203.0.113.1")));
     assert!(!net("0.0.0.0/0").contains(ip("fd00::1")));
 }
+
+#[test]
+fn last_address_sets_host_bits() {
+    assert_eq!(net("10.7.3.9/16").last_address(), ip("10.7.255.255"));
+    assert_eq!(net("10.7.3.9/32").last_address(), ip("10.7.3.9"));
+    assert_eq!(net("0.0.0.0/0").last_address(), ip("255.255.255.255"));
+    assert_eq!(net("fd00::9/64").last_address(), ip("fd00::ffff:ffff:ffff:ffff"));
+}

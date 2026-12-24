@@ -98,7 +98,7 @@ uygulama <- TUN <- izinli IP kontrolü <- boringtun (çözer)  <- UDP <- karşı
 
 - **Tek döngü:** `poll` ile TUN ve UDP birlikte beklenir. Zamanlayıcılar 250 ms'de bir çalışır.
 - **İzinli IP:** Aynı tablo hem giden paketin alıcısını seçer hem gelen paketin kaynağını denetler. En uzun önek kazanır.
-- **Rota denetimi:** macOS'un `route add` komutu çakışan rotada da başarı bildirir. Bu yüzden rota eklendikten sonra trafiğin hangi arayüze gittiği sorulur, tünel değilse program hata verip kapanır. Linux'ta `ip route add` hatayı kendisi bildirir.
+- **Rota denetimi:** macOS'un `route add` komutu çakışan rotada da başarı bildirir. Bu yüzden rota eklendikten sonra her izinli ağın ilk ve son adresinin hangi arayüze gittiği sorulur, tünel değilse program hata verip kapanır. Linux'ta `ip route add` hatayı kendisi bildirir.
 - **Tekrar koruması:** `boringtun` her oturumda sayaç penceresi, el sıkışmada ise zaman damgası tutar.
 - **Adres değişikliği:** Yeni adres yalnızca doğrulanmış bir pakette kabul edilir. Sahte veya tekrar edilmiş paket adresi değiştiremez.
 - **El sıkışma seli:** Saniyede yaklaşık 50 el sıkışmadan sonra gönderenin adresini kanıtlaması istenir (WireGuard çerezi).
@@ -134,6 +134,7 @@ cargo test --test real_tun -- --ignored        # Linux'ta gerçek TUN ile, root 
 
 - NAT delme, aktarma sunucusu ve cihaz keşfi yok. En az bir cihazın adresi diğerinden erişilebilir olmalıdır.
 - Bütün trafiği tünelden geçirme (`0.0.0.0/0`) yok, ayar dosyasında reddedilir. Aynı sonucu veren `/1` ağları da önerilmez.
+- Sistemdeki daha dar bir rota her zaman öncelik alır. İzinli bir ağın ortasındaki bir parça için böyle bir rota varsa o parçanın trafiği **tünele girmeden, şifresiz gider** ve program bunu fark etmez. macOS'ta yalnızca ağın ilk ve son adresi açılışta bir kez denetlenir, Linux'ta bu denetim yoktur. Sonradan eklenen rotalar iki sistemde de izlenmez.
 - Dış adresi `allowed_ips` içinde kalan cihazla konuşulmaz, çünkü tünel kendi paketlerini taşımaya başlardı.
 - `endpoint` alan adı kabul etmez, IP adresi gerekir. İki uç da IPv4 veya ikisi de IPv6 olmalıdır.
 - Arayüze tek adres verilir, DNS ayarı yapılmaz.

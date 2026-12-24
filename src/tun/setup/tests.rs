@@ -57,22 +57,31 @@ fn route_output(interface_line: &str) -> String {
     )
 }
 
-fn only_route_check() -> RouteCheck {
+fn first_route_check() -> RouteCheck {
     let mut checks = macos_route_checks("utun7", &config("10.7.0.1/24", "\"192.168.5.9/24\""));
-    assert_eq!(checks.len(), 1);
     checks.remove(0)
 }
 
 #[test]
-fn macos_looks_up_every_allowed_network() {
-    let config = config("10.7.0.1/24", "\"10.7.0.0/24\", \"fd00::5/64\"");
+fn macos_looks_up_both_ends_of_every_allowed_network() {
+    let config = config("10.7.0.1/24", "\"10.7.0.0/24\", \"10.8.0.2\", \"fd00::5/64\", \"fd01::1\"");
     let lookups = macos_route_checks("utun7", &config).into_iter().map(|check| check.lookup).collect();
-    assert_eq!(lines(lookups), ["route -n get -inet 10.7.0.0", "route -n get -inet6 fd00::"]);
+    assert_eq!(
+        lines(lookups),
+        [
+            "route -n get -inet 10.7.0.0",
+            "route -n get -inet 10.7.0.255",
+            "route -n get -inet 10.8.0.2",
+            "route -n get -inet6 fd00::",
+            "route -n get -inet6 fd00::ffff:ffff:ffff:ffff",
+            "route -n get -inet6 fd01::1",
+        ]
+    );
 }
 
 #[test]
 fn route_through_the_tunnel_is_accepted() {
-    only_route_check().verify(&route_output("  interface: utun7\n")).unwrap();
+    first_route_check().verify(&route_output("  interface: utun7\n")).unwrap();
 }
 
 #[test]
@@ -83,10 +92,10 @@ fn route_that_bypasses_the_tunnel_is_refused() {
         (route_output(""), "no interface"),
         (String::new(), "no interface"),
     ] {
-        let message = only_route_check().verify(&output).unwrap_err().to_string();
-        assert_eq!(
-            message,
-            format!("traffic for 192.168.5.0/24 would not enter the tunnel, its route uses {actual}")
+        let message = first_route_check().verify(&output).unwrap_err().to_string();
+        let expected = format!(
+            "traffic for 192.168.5.0 in 192.168.5.0/24 would not enter the tunnel, its route uses {actual}"
         );
+        assert_eq!(message, expected);
     }
 }
