@@ -1,6 +1,7 @@
 //! A small WireGuard-compatible tunnel. The cryptography and the protocol come from `boringtun`.
 
 pub mod cli;
+pub mod clock;
 pub mod commands;
 pub mod config;
 pub mod endpoint;

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use boringtun::x25519::StaticSecret;
 
+use crate::clock::{Clock, system_clock};
 use crate::config::{PeerConfig, reject_own_key};
 use crate::endpoint::check_address;
 use crate::log;
@@ -20,6 +21,7 @@ mod gate;
 mod peer;
 pub mod resolver;
 mod wait;
+mod wake;
 
 pub use drops::DropReason;
 use drops::Drops;
@@ -27,6 +29,7 @@ use gate::Gate;
 use peer::{AddressChange, Opened, Peer};
 use resolver::{Lookup, system_lookup};
 use wait::wait_until_readable;
+use wake::WakeDetector;
 
 /// Larger than any UDP datagram, so nothing is ever cut off.
 const BUFFER_SIZE: usize = 65_536;
@@ -40,11 +43,12 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 /// What the tunnel needs from the operating system besides packets. Tests replace it.
 pub struct Environment {
     pub lookup: Lookup,
+    pub clock: Clock,
 }
 
 impl Environment {
     pub fn system() -> Self {
-        Self { lookup: system_lookup() }
+        Self { lookup: system_lookup(), clock: system_clock() }
     }
 }
 
@@ -55,6 +59,8 @@ pub struct Tunnel<D> {
     peers: Vec<Peer>,
     allowed_ips: AllowedIps,
     gate: Gate,
+    wake: WakeDetector,
+    clock: Clock,
     input: Box<[u8]>,
     output: Box<[u8]>,
     last_tick: Instant,
@@ -80,6 +86,8 @@ impl<D: TunDevice> Tunnel<D> {
             allowed_ips: collect_allowed_ips(peers),
             peers: create_peers(peers, &gate, &environment.lookup)?,
             gate,
+            wake: WakeDetector::new((environment.clock)()),
+            clock: environment.clock,
             input: vec![0; BUFFER_SIZE].into(),
             output: vec![0; BUFFER_SIZE].into(),
             last_tick: Instant::now(),
@@ -100,6 +108,9 @@ impl<D: TunDevice> Tunnel<D> {
     /// Waits up to `timeout` for packets, then handles them and any due timers.
     pub fn step(&mut self, timeout: Duration) -> Result<()> {
         let ready = wait_until_readable(&self.device, &self.link.socket, timeout)?;
+        if let Some(gap) = self.wake.observe((self.clock)()) {
+            self.reconnect_after_sleep(gap);
+        }
         if ready.device {
             self.send_device_packets().context("cannot read from the TUN interface")?;
         }
@@ -111,6 +122,19 @@ impl<D: TunDevice> Tunnel<D> {
             self.run_timers();
         }
         Ok(())
+    }
+
+    /// The other side may have given up on the session and this device may be on another network, so
+    /// every known peer gets a new handshake at once.
+    fn reconnect_after_sleep(&mut self, gap: Duration) {
+        log::line(format_args!("woke up after {} s, reconnecting", gap.as_secs()));
+        // The protocol library must notice the passed time first, or it would expire the new handshake.
+        self.run_timers();
+        for peer in &mut self.peers {
+            if let Some((datagram, endpoint)) = peer.wake(&mut self.output) {
+                self.link.send(datagram, endpoint);
+            }
+        }
     }
 
     pub fn dropped(&self, reason: DropReason) -> u64 {

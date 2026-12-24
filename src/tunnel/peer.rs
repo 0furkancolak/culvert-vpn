@@ -183,6 +183,13 @@ impl Peer {
         }
     }
 
+    /// Starts over after a sleep, when neither the session nor the looked up address can be trusted.
+    pub fn wake<'a>(&mut self, output: &'a mut [u8]) -> Option<(&'a [u8], SocketAddr)> {
+        self.last_heard = None;
+        self.lookup.iter_mut().for_each(|lookup| lookup.request_now(Instant::now()));
+        self.renew(output)
+    }
+
     /// Takes over the result of a host name lookup, if one just finished.
     pub fn refresh_address(
         &mut self,

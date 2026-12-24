@@ -9,7 +9,7 @@ description = "A small encrypted tunnel between two devices"
 anyhow = "1"
 base64 = "0.22"
 boringtun = "0.7.1"
-nix = { version = "0.31", default-features = false, features = ["fs", "ioctl", "net", "poll", "socket", "uio"] }
+nix = { version = "0.31", default-features = false, features = ["fs", "ioctl", "net", "poll", "socket", "time", "uio"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 serde = { version = "1", features = ["derive"] }
 signal-hook = { version = "0.4", default-features = false }

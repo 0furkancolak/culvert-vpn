@@ -77,9 +77,14 @@ impl Site {
         }
     }
 
+    fn signal(&self, signal: &str) {
+        let process = self.process.as_ref().unwrap().id().to_string();
+        succeed(Command::new("kill").args([signal, &process]));
+    }
+
     fn stop_with(&mut self, signal: &str) {
+        self.signal(signal);
         let mut process = self.process.take().unwrap();
-        succeed(Command::new("kill").args([signal, &process.id().to_string()]));
         assert!(process.wait().unwrap().success(), "the peer did not stop cleanly");
     }
 
@@ -232,6 +237,30 @@ fn endpoint_name_is_looked_up_with_the_system_resolver() {
     client.wait_for_log("cannot use server.test:51820");
     client.set_hosts("192.0.2.1 server.test\n");
     client.wait_for_log("server.test:51820 is at 192.0.2.1:51820");
+    assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn suspended_client_reconnects_when_it_continues() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("pause-server", directory.path());
+    let mut client = Site::new("pause-client", directory.path());
+    connect_with_cable(&server, &client);
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+    server.start(&server_config(&client_key));
+    client.start(&client_config(&server_key));
+    client.wait_for_log("connected");
+
+    client.signal("-STOP");
+    server.stop_with("-TERM");
+    server.start(&server_config(&client_key));
+    thread::sleep(Duration::from_secs(6));
+    client.signal("-CONT");
+    client.wait_for_log("woke up after");
+    server.wait_for_log("connected");
     assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
     client.stop_with("-INT");
     server.stop_with("-TERM");

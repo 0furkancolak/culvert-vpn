@@ -17,7 +17,7 @@ const BOB_IP: [u8; 4] = [10, 7, 0, 2];
 const CAROL_IP: [u8; 4] = [10, 7, 0, 3];
 
 fn environment(answer: impl Fn() -> LookupResult + Send + Sync + 'static) -> Environment {
-    Environment { lookup: Arc::new(move |_| answer()) }
+    Environment { lookup: Arc::new(move |_| answer()), ..Environment::system() }
 }
 
 fn alice_who_looks_up_bob(
