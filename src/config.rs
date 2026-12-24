@@ -127,6 +127,12 @@ impl Config {
             peer.allowed_ips.iter().all(|net| net.prefix() > 0),
             "routing all traffic (a /0 network) is not supported"
         );
+        let own_address = IpNet::host(self.interface.address.address());
+        ensure!(
+            !peer.allowed_ips.contains(&own_address),
+            "allowed_ips contains {own_address}, which is this device's own address, \
+             write the peer's address instead"
+        );
         ensure!(
             peer.keepalive_seconds.is_none() || peer.endpoint.is_some(),
             "keepalive_seconds needs an endpoint"

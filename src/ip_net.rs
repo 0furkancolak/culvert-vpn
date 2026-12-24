@@ -20,6 +20,11 @@ impl IpNet {
         Ok(Self { address, prefix })
     }
 
+    /// The network that holds only `address`.
+    pub fn host(address: IpAddr) -> Self {
+        Self { address, prefix: address_bits(address) }
+    }
+
     pub fn address(&self) -> IpAddr {
         self.address
     }

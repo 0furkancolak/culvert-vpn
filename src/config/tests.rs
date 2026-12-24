@@ -138,3 +138,20 @@ fn host_names_are_answered_with_an_example_address() {
         assert!(message.contains("host names are not supported"), "{message}");
     }
 }
+
+#[test]
+fn own_address_is_refused_as_an_allowed_ip() {
+    let ipv6 = interface("").replace("10.7.0.1/24", "fd00::1/64");
+    for (interface, own_address) in
+        [(interface(""), "10.7.0.1/32"), (interface(""), "10.7.0.1"), (ipv6, "fd00::1/128")]
+    {
+        let message = error_of(&(interface + &peer(FIRST_KEY, &format!("\"{own_address}\""), "")));
+        assert!(message.contains("this device's own address"), "{message}");
+        assert!(message.contains("write the peer's address"), "{message}");
+    }
+}
+
+#[test]
+fn wider_network_around_the_own_address_is_allowed() {
+    Config::parse(&(interface("") + &peer(FIRST_KEY, "\"10.7.0.0/24\"", ""))).unwrap();
+}

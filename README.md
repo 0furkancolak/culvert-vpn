@@ -83,7 +83,7 @@ Tünel açıkken ikinci cihazdan `ping 10.7.0.1` ile denenebilir.
 | `mtu` | Arayüzün en büyük paket boyutu | `1420` |
 | `name` | Arayüz adı. macOS'ta `utun7` gibi olmalıdır | ilk boş ad |
 | `public_key` | Karşı cihazın açık anahtarı | zorunlu |
-| `allowed_ips` | Karşı cihazın kullanabileceği adresler. Bu adreslere giden trafik de ona yönlenir | zorunlu |
+| `allowed_ips` | Karşı cihazın kullanabileceği adresler. Bu adreslere giden trafik de ona yönlenir. Bu cihazın kendi adresi tek başına yazılamaz | zorunlu |
 | `endpoint` | Karşı cihazın bilinen `IP:port` adresi. En az bir tarafta gerekir. Yazılıysa bağlantı açılışta kurulur | yok |
 | `keepalive_seconds` | Bağlantıyı bu aralıkla açık tutar ve karşı taraf yanıt vermezse denemeyi sürdürür. NAT arkasındaki cihaz için yararlıdır | kapalı |
 
