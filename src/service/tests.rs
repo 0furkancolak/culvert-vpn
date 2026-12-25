@@ -1,8 +1,6 @@
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::ptr::null_mut;
 
-use nix::libc;
-
 use super::*;
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -28,4 +26,12 @@ fn closed_terminal_window_is_noticed() {
         assert!(Instant::now() < deadline, "the closed window was not noticed");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn an_ignored_signal_is_noticed() {
+    assert!(!is_ignored(libc::SIGUSR2));
+    // SAFETY: no other test uses this signal.
+    unsafe { libc::signal(libc::SIGUSR2, libc::SIG_IGN) };
+    assert!(is_ignored(libc::SIGUSR2));
 }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use boringtun::x25519::{PublicKey, StaticSecret};
+use nix::libc;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
@@ -142,13 +143,15 @@ fn has_same_interface(current: &InterfaceConfig, next: &InterfaceConfig) -> bool
 struct Signals {
     stop: Arc<AtomicBool>,
     hangup: Arc<AtomicBool>,
-    started_in_terminal: bool,
+    depends_on_terminal: bool,
 }
 
 impl Signals {
     fn listen() -> Result<Self> {
-        let signals =
-            Self { stop: Arc::default(), hangup: Arc::default(), started_in_terminal: is_in_terminal() };
+        // Checked before the handlers below replace what `nohup` set up. On macOS it leaves the input
+        // on the terminal.
+        let depends_on_terminal = is_in_terminal() && !is_ignored(SIGHUP);
+        let signals = Self { stop: Arc::default(), hangup: Arc::default(), depends_on_terminal };
         for (signal, flag) in [(SIGINT, &signals.stop), (SIGTERM, &signals.stop), (SIGHUP, &signals.hangup)] {
             signal_hook::flag::register(signal, Arc::clone(flag)).context("cannot install signal handler")?;
         }
@@ -156,12 +159,20 @@ impl Signals {
     }
 
     fn has_lost_terminal(&self) -> bool {
-        self.started_in_terminal && (!is_in_terminal() || is_hung_up(&std::io::stdin()))
+        self.depends_on_terminal && (!is_in_terminal() || is_hung_up(&std::io::stdin()))
     }
 }
 
 fn is_in_terminal() -> bool {
     std::io::stdin().is_terminal()
+}
+
+fn is_ignored(signal: libc::c_int) -> bool {
+    // SAFETY: a zeroed `sigaction` is valid, and a null new action only reads the current one.
+    unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(signal, std::ptr::null(), &mut current) == 0 && current.sa_sigaction == libc::SIG_IGN
+    }
 }
 
 /// macOS still calls a closed terminal a terminal, but reports that its other end is gone. Unlike
