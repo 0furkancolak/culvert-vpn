@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 (not released yet)
+
+First version.
+
+- Encrypted UDP tunnel between two or more devices, with the WireGuard protocol from `boringtun`.
+- `init` and `add-device` create configs and keys, `check` validates them.
+- `run` in the foreground or background, `reload` and `down` for a running tunnel.
+- `status` as text, JSON or a live screen, `ping`, and `doctor` to find out why a tunnel does not work.
+- `import` and `export` of WireGuard configs, with a QR code picture for phones.
+- `hosts`, `launchd` and `completions` print text for use elsewhere.
+- Host names as endpoints, preshared keys, IPv6 inside the tunnel, and a warning about routes that bypass the tunnel.
+- Never run on macOS so far, see the limits in the README.

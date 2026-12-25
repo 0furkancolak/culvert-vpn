@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="culvert-vpn">
+  <!-- A stone culvert: water passes through the arch, hidden from what is above it. -->
+  <clipPath id="tile"><rect width="1024" height="1024" rx="230"/></clipPath>
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="#17505a"/>
+    <path fill="#0a2329" d="M316 500a196 196 0 0 1 392 0v300H316Z"/>
+    <path fill="#e3c48f" d="M172 500A340 340 0 0 1 228 313L345 398A196 196 0 0 0 316 500Z"/>
+    <path fill="#e3c48f" d="M246 288A340 340 0 0 1 392 182L437 319A196 196 0 0 0 363 373Z"/>
+    <path fill="#f4dfb8" d="M422 172A340 340 0 0 1 602 172L558 309A196 196 0 0 0 466 309Z"/>
+    <path fill="#e3c48f" d="M632 182A340 340 0 0 1 778 288L661 373A196 196 0 0 0 587 319Z"/>
+    <path fill="#e3c48f" d="M796 313A340 340 0 0 1 852 500L708 500A196 196 0 0 0 679 398Z"/>
+    <path fill="#e3c48f" d="M172 531h144v232H172ZM708 531h144v232H708Z"/>
+    <path fill="#35b8d0" d="M316 640c65-48 131-48 196 0s131 48 196 0v123h316v261H0V763h316Z"/>
+    <path fill="none" stroke="#c9f3f7" stroke-width="44" stroke-linecap="round" d="M176 890c56-44 112-44 168 0s112 44 168 0 112-44 168 0 112 44 168 0"/>
+  </g>
+</svg>
