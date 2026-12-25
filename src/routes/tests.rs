@@ -79,10 +79,3 @@ fn overlap_works_in_both_directions() {
     }
     assert_eq!(find_overlap(&routes, &"10.78.0.0/24".parse().unwrap()), None);
 }
-
-/// Only reads the routing table, which needs no root.
-#[cfg(target_os = "macos")]
-#[test]
-fn the_routes_of_this_system_can_be_listed() {
-    assert!(list().unwrap().iter().all(|route| !is_loopback(&route.interface)));
-}

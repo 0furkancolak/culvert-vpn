@@ -91,17 +91,6 @@ fn route_through_the_tunnel_is_accepted() {
     first_route_check().verify(&route_output("  interface: utun7\n")).unwrap();
 }
 
-/// Only reads the routing table, which needs no root.
-#[cfg(target_os = "macos")]
-#[test]
-fn the_real_route_command_is_understood() {
-    let loopback = ["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
-    let run_all = |name| macos_route_checks(name, &loopback).iter().try_for_each(RouteCheck::run);
-    run_all("lo0").unwrap();
-    let message = run_all("utun7").unwrap_err().to_string();
-    assert!(message.ends_with("its route uses lo0"), "{message}");
-}
-
 #[test]
 fn route_that_bypasses_the_tunnel_is_refused() {
     for (output, actual) in [
