@@ -31,7 +31,11 @@ pub fn encode_public_key(key: &PublicKey) -> String {
 
 /// A prefix of the public key, enough to tell peers apart in log lines.
 pub fn short_name(key: &PublicKey) -> String {
-    encode_public_key(key).chars().take(SHORT_NAME_LENGTH).collect()
+    shorten(&encode_public_key(key))
+}
+
+pub fn shorten(encoded_key: &str) -> String {
+    encoded_key.chars().take(SHORT_NAME_LENGTH).collect()
 }
 
 /// A secret that two devices share in addition to their key pairs.

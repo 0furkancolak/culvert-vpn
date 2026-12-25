@@ -382,3 +382,41 @@ fn restarted_server_calls_its_client_back_at_once() {
     client.stop_with("-INT");
     server.stop_with("-TERM");
 }
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn doctor_and_ping_explain_a_broken_and_a_working_tunnel() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("doc-server", directory.path());
+    let mut client = Site::new("doc-client", directory.path());
+    connect_with_cable(&server, &client);
+    for site in [&server, &client] {
+        succeed(&mut site.command("ip", &["link", "set", "cable", "mtu", "1400"]));
+    }
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+    let device = format!("hub{}", std::process::id());
+    let named = |config: String| config.replace("[[peer]]\n", &format!("[[peer]]\nname = \"{device}\"\n"));
+    let config = named(client_config(&server_key).replace("10.7.0.0/24", "10.7.0.1"));
+    let examine = |site: &Site| run(&mut site.command(PROGRAM, &["doctor", "peer.toml"]));
+    let printed = |output: &Output| String::from_utf8_lossy(&output.stdout).into_owned();
+
+    client.start(&config);
+    let broken = examine(&client);
+    let report = printed(&broken);
+    assert!(!broken.status.success());
+    assert!(report.contains("nothing listens on 192.0.2.1:51820"), "{report}");
+    assert!(report.contains("no handshake with"), "{report}");
+    assert!(report.contains("set mtu = 1340"), "{report}");
+    assert!(report.contains("all routes lead into the tunnel"), "{report}");
+
+    client.stop_with("-INT");
+    server.start(&server_config(&client_key).replace("[[peer]]", "mtu = 1340\n[[peer]]"));
+    client.start(&config.replace("[[peer]]", "mtu = 1340\n[[peer]]"));
+    client.wait_for_log("connected");
+    let working = examine(&client);
+    assert!(working.status.success(), "{}", printed(&working));
+    assert!(printed(&working).contains("connected, last handshake"), "{}", printed(&working));
+    assert!(succeed(&mut client.command(PROGRAM, &["ping", &device])).contains(" 0% packet loss"));
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
+}

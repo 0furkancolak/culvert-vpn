@@ -16,6 +16,11 @@ const MAX_DOCUMENT_SIZE: u64 = 4 * 1024 * 1024;
 /// Asks every running tunnel, sorted by interface name. A tunnel that does not answer is only
 /// reported, because it may be stopping right now and must not hide the others.
 pub fn read_all(directory: &Path) -> Result<Vec<TunnelStatus>> {
+    read_all_reporting(directory, log::line)
+}
+
+/// Like `read_all`, for callers that show the reports themselves.
+pub fn read_all_reporting(directory: &Path, mut report: impl FnMut(String)) -> Result<Vec<TunnelStatus>> {
     let sockets = match list_sockets(directory) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         sockets => sockets.context("cannot look for running tunnels (root is needed)")?,
@@ -24,7 +29,7 @@ pub fn read_all(directory: &Path) -> Result<Vec<TunnelStatus>> {
     for socket in sockets {
         match ask(&socket) {
             Ok(tunnel) => tunnels.extend(tunnel),
-            Err(error) => log::line(format_args!("no status from {}: {error:#}", socket.display())),
+            Err(error) => report(format!("no status from {}: {error:#}", socket.display())),
         }
     }
     tunnels.sort_by(|left: &TunnelStatus, right| left.interface.cmp(&right.interface));

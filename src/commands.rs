@@ -1,18 +1,17 @@
 use std::io::Write;
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 
-use crate::cli::{Command, StatusFormat, USAGE, completions};
+use crate::cli::{Command, USAGE, completions};
 use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
+use crate::keys;
 use crate::service::{join, load};
-use crate::status::client::read_all;
-use crate::status::text::describe_all;
-use crate::{keys, status};
 
 mod control;
 mod devices;
+mod inspect;
 
 pub fn execute(command: Command) -> Result<()> {
     match command {
@@ -24,7 +23,9 @@ pub fn execute(command: Command) -> Result<()> {
             devices::add_device(&config_file, &folder, &endpoint)
         }
         Command::CheckConfig { config_file } => check_config(&config_file),
-        Command::ShowStatus { interface, format } => show_status(interface.as_deref(), format),
+        Command::PingDevice { device } => inspect::ping(&device),
+        Command::Examine { config_file } => inspect::examine(&config_file),
+        Command::ShowStatus { interface, format } => inspect::show_status(interface.as_deref(), format),
         Command::Import { source, folder } => devices::import(&source, &folder),
         Command::Export { config_file, target, format } => devices::export(&config_file, &target, format),
         Command::PrintHosts { config_file } => devices::print_hosts(&config_file),
@@ -87,18 +88,6 @@ fn describe_peer(peer: &PeerConfig) -> String {
     let key = keys::encode_public_key(&peer.public_key);
     let name = peer.name.as_ref().map(|name| format!("{name} ")).unwrap_or_default();
     format!("  peer {name}{key}\n    allowed IPs: {}\n    endpoint: {endpoint}", join(&peer.allowed_ips))
-}
-
-fn show_status(interface: Option<&str>, format: StatusFormat) -> Result<()> {
-    let mut tunnels = read_all(&status::default_directory())?;
-    tunnels.retain(|tunnel| interface.is_none_or(|name| tunnel.interface == name));
-    match format {
-        StatusFormat::Json => print_result(&serde_json::to_string_pretty(&tunnels)?),
-        StatusFormat::Text => {
-            ensure!(!tunnels.is_empty(), "no running tunnel found");
-            print_result(&describe_all(&tunnels))
-        }
-    }
 }
 
 fn print_result(text: &str) -> Result<()> {

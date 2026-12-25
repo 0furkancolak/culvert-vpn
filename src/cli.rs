@@ -38,7 +38,10 @@ Run:
       [--background]                 Go on without the terminal, needs --log-file
   down [interface]                   Stop a running tunnel
   reload [interface]                 Read the config again, unchanged peers stay connected
-  status [interface] [--json]        Show the running tunnels (needs root)
+  status [interface]                 Show the running tunnels (needs root)
+      [--json | --watch]             For programs, or as a live screen
+  ping <device>                      Ping a device of a running tunnel by its name or key
+  doctor <config.toml>               Look for the reason why a tunnel does not work
 
 Print something to use elsewhere, changing nothing:
   hosts <config.toml>                Lines for /etc/hosts with the names of the devices
@@ -66,6 +69,8 @@ pub enum Command {
     RunInBackground { config_file: PathBuf, log_file: PathBuf },
     Stop { interface: Option<String> },
     Reload { interface: Option<String> },
+    PingDevice { device: String },
+    Examine { config_file: PathBuf },
     ShowStatus { interface: Option<String>, format: StatusFormat },
     GenerateKey { key_file: PathBuf },
     GenerateSharedKey { key_file: PathBuf },
@@ -100,6 +105,7 @@ pub enum ExportFormat {
 pub enum StatusFormat {
     Text,
     Json,
+    Live,
 }
 
 /// How to read the words after a command name.
@@ -136,7 +142,13 @@ const COMMANDS: &[CommandSyntax] = &[
         options: &[],
         parse: |given| Ok(Command::Reload { interface: optional_interface(&given)? }),
     },
-    CommandSyntax { name: "status", options: &[("--json", Flag)], parse: parse_status },
+    CommandSyntax { name: "status", options: &[("--json", Flag), ("--watch", Flag)], parse: parse_status },
+    CommandSyntax { name: "ping", options: &[], parse: parse_ping },
+    CommandSyntax {
+        name: "doctor",
+        options: &[],
+        parse: |given| Ok(Command::Examine { config_file: only_file(&given)? }),
+    },
     CommandSyntax { name: "import", options: &[], parse: parse_import },
     CommandSyntax { name: "export", options: &[("--qr", Flag)], parse: parse_export },
     CommandSyntax {
@@ -246,8 +258,20 @@ fn parse_run(given: Arguments) -> Result<Command> {
     Ok(Command::RunInBackground { config_file, log_file })
 }
 
+fn parse_ping(given: Arguments) -> Result<Command> {
+    match &given.operands[..] {
+        [device] => Ok(Command::PingDevice { device: device.to_string_lossy().into_owned() }),
+        _ => bail!("expected the name of one device"),
+    }
+}
+
 fn parse_status(given: Arguments) -> Result<Command> {
-    let format = if given.has("--json") { StatusFormat::Json } else { StatusFormat::Text };
+    let format = match (given.has("--json"), given.has("--watch")) {
+        (true, true) => bail!("--json and --watch cannot be combined"),
+        (true, false) => StatusFormat::Json,
+        (false, true) => StatusFormat::Live,
+        (false, false) => StatusFormat::Text,
+    };
     Ok(Command::ShowStatus { interface: optional_interface(&given)?, format })
 }
 

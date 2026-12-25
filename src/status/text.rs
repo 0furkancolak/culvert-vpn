@@ -50,7 +50,7 @@ fn describe_drops(traffic: &TrafficStatus) -> String {
     if reasons.is_empty() { traffic.dropped_packets.to_string() } else { reasons.join(", ") }
 }
 
-fn describe_handshake(seconds: Option<u64>) -> String {
+pub fn describe_handshake(seconds: Option<u64>) -> String {
     match seconds {
         None => "none, not connected".to_owned(),
         Some(seconds) if seconds < SECONDS_PER_MINUTE => format!("{seconds} s ago"),

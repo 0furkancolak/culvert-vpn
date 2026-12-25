@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub mod client;
 pub mod server;
 pub mod text;
+pub mod watch;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelStatus {
