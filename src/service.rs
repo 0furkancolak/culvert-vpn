@@ -2,6 +2,7 @@
 
 use std::io::IsTerminal;
 use std::net::UdpSocket;
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use boringtun::x25519::{PublicKey, StaticSecret};
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 use crate::config::{Config, InterfaceConfig, reject_own_key};
@@ -154,10 +156,21 @@ impl Signals {
     }
 
     fn has_lost_terminal(&self) -> bool {
-        self.started_in_terminal && !is_in_terminal()
+        self.started_in_terminal && (!is_in_terminal() || is_hung_up(&std::io::stdin()))
     }
 }
 
 fn is_in_terminal() -> bool {
     std::io::stdin().is_terminal()
 }
+
+/// macOS still calls a closed terminal a terminal, but reports that its other end is gone. Unlike
+/// Linux, it reports this only if asked.
+fn is_hung_up(terminal: &impl AsFd) -> bool {
+    let mut watched = [PollFd::new(terminal.as_fd(), PollFlags::POLLHUP)];
+    poll(&mut watched, PollTimeout::ZERO).is_ok()
+        && watched[0].revents().is_some_and(|events| events.contains(PollFlags::POLLHUP))
+}
+
+#[cfg(test)]
+mod tests;
