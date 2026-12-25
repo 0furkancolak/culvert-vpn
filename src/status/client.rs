@@ -46,6 +46,23 @@ fn ask(socket: &Path) -> Result<Option<TunnelStatus>> {
     }
 }
 
+/// Whether the tunnel still runs. This does not ask for its status, because a tunnel that is
+/// stopping breaks off the answer.
+pub fn is_running(directory: &Path, tunnel: &TunnelStatus) -> bool {
+    let socket = socket_path(directory, &tunnel.interface, tunnel.process_id);
+    socket.exists() && !is_abandoned(&socket)
+}
+
+/// Interfaces in different network namespaces may share a name, so the process id is added.
+pub(super) fn socket_path(directory: &Path, interface: &str, process_id: u32) -> PathBuf {
+    directory.join(format!("{interface}.{process_id}.sock"))
+}
+
+/// A tunnel that was killed leaves its socket behind, and nobody answers there any more.
+pub(super) fn is_abandoned(socket: &Path) -> bool {
+    UnixStream::connect(socket).is_err_and(|error| error.kind() == io::ErrorKind::ConnectionRefused)
+}
+
 fn read_one(stream: UnixStream) -> Result<TunnelStatus> {
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     let mut document = Vec::new();

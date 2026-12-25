@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
-use crate::status::client::read_all;
+use crate::status::client::{is_running, read_all};
 
 fn traffic() -> TrafficStatus {
     TrafficStatus {
@@ -98,4 +98,24 @@ fn tunnel_that_stops_before_answering_does_not_hide_the_others() {
     stopped.join().unwrap();
     assert_eq!(tunnels.len(), 1);
     assert_eq!(tunnels[0].interface, "vpn1");
+}
+
+#[test]
+fn stopped_and_killed_tunnels_are_not_running() {
+    let (_parent, directory) = directory();
+    let tunnel = TunnelStatus {
+        interface: "vpn0".into(),
+        process_id: std::process::id(),
+        addresses: vec![],
+        traffic: traffic(),
+    };
+    assert!(!is_running(&directory, &tunnel));
+    let server = StatusServer::start(&directory, "vpn0", &[]).unwrap();
+    assert!(is_running(&directory, &tunnel));
+    let path = server.path.clone();
+    drop(server);
+    assert!(!is_running(&directory, &tunnel));
+    // What a killed tunnel leaves behind.
+    drop(UnixListener::bind(&path).unwrap());
+    assert!(path.exists() && !is_running(&directory, &tunnel));
 }

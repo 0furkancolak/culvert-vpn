@@ -79,3 +79,19 @@ fn running_in_the_background_needs_a_log_file() {
     let message = parse_words(&["run", "a.toml", "--background"]).unwrap_err().to_string();
     assert!(message.contains("needs --log-file"), "{message}");
 }
+
+#[test]
+fn a_wrong_command_line_shows_only_the_help_that_matters() {
+    for command in COMMANDS {
+        let usage = usage_of(command.name);
+        assert!(usage.trim_start().starts_with(command.name), "no usage for {}", command.name);
+    }
+    let message = parse_words(&["init", "folder", "no-port"]).unwrap_err().to_string();
+    assert!(
+        message.contains("init <new-folder> <host:port>") && message.contains("--devices N"),
+        "{message}"
+    );
+    assert!(!message.contains("add-device") && message.lines().count() < 12, "{message}");
+    let message = parse_words(&["bogus"]).unwrap_err().to_string();
+    assert!(message.contains("bogus") && message.lines().count() < 6, "{message}");
+}

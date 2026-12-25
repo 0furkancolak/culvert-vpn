@@ -12,7 +12,7 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::{Pid, setsid};
 
 use super::print_result;
-use crate::status::client::read_all;
+use crate::status::client::{is_running, read_all};
 use crate::status::{TunnelStatus, default_directory};
 use crate::{log, service};
 
@@ -70,7 +70,7 @@ pub fn stop(interface: Option<&str>) -> Result<()> {
     let tunnel = find_running(interface)?;
     send_signal(&tunnel, Signal::SIGTERM)?;
     let deadline = Instant::now() + STOP_PATIENCE;
-    while read_all(&default_directory())?.iter().any(|other| other.process_id == tunnel.process_id) {
+    while is_running(&default_directory(), &tunnel) {
         ensure!(Instant::now() < deadline, "{} does not stop", tunnel.interface);
         thread::sleep(POLL_INTERVAL);
     }

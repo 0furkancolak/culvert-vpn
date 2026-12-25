@@ -13,6 +13,8 @@ use arguments::OptionKind::{Flag, WithValue};
 use arguments::{Arguments, KnownOption};
 use completions::Shell;
 
+const MORE_HELP: &str = "Show all commands with: culvert-vpn --help";
+
 pub const USAGE: &str = "\
 Usage: culvert-vpn <command>
 
@@ -186,13 +188,15 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command> {
         }
         return Arguments::split(rest, command.options)
             .and_then(command.parse)
-            .map_err(|error| anyhow!("{error:#}\n\n{USAGE}"));
+            .map_err(|error| anyhow!("{error:#}\n\nUsage:\n{}{MORE_HELP}", usage_of(command.name)));
     }
     let name = name.to_string_lossy();
     match (name.as_ref(), rest) {
         ("--version" | "-V", []) => Ok(Command::Version),
         ("help" | "--help" | "-h", []) => Ok(Command::Help),
-        (unknown, _) => bail!("unknown command or arguments: {unknown}\n\n{USAGE}"),
+        (unknown, _) => {
+            bail!("unknown command or arguments: {unknown}\n\nUsage: culvert-vpn <command>\n{MORE_HELP}")
+        }
     }
 }
 
@@ -300,3 +304,12 @@ fn parse_text<T: std::str::FromStr<Err: std::fmt::Display>>(text: &OsStr) -> Res
 
 #[cfg(test)]
 mod tests;
+
+/// The lines of the usage text about one command: its own line and the further indented ones below.
+fn usage_of(name: &str) -> String {
+    let is_heading = |line: &str| line.trim_start().split(' ').next() == Some(name);
+    let is_continuation = |line: &&str| line.starts_with("   ");
+    let mut lines = USAGE.lines().skip_while(|line| !is_heading(line));
+    let heading = lines.next();
+    heading.into_iter().chain(lines.take_while(is_continuation)).map(|line| format!("{line}\n")).collect()
+}

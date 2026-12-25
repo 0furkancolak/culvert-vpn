@@ -356,7 +356,9 @@ fn background_tunnel_reloads_its_config_and_stops_on_request() {
     succeed(&mut site.command("ip", &["link", "delete", "side"]));
     site.wait_for_log("the route 10.9.0.128/25 on side is gone");
 
-    assert!(succeed(&mut site.command(PROGRAM, &["down", &name])).contains("stopped"));
+    let output = site.command(PROGRAM, &["down", &name]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), format!("{name} stopped\n"));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "", "stopping is not a problem to report");
     assert!(!site.has_interface(&name));
 }
 

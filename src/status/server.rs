@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use nix::unistd::geteuid;
 
-use super::client::list_sockets;
+use super::client::{is_abandoned, list_sockets, socket_path};
 use super::{TrafficStatus, TunnelStatus};
 use crate::ip_net::IpNet;
 
@@ -31,8 +31,7 @@ impl StatusServer {
     pub fn start(directory: &Path, interface: &str, addresses: &[IpNet]) -> Result<Self> {
         prepare_directory(directory)?;
         remove_abandoned_sockets(directory);
-        // Interfaces in different network namespaces may share a name, so the process id is added.
-        let path = directory.join(format!("{interface}.{}.sock", std::process::id()));
+        let path = socket_path(directory, interface, std::process::id());
         let listener =
             UnixListener::bind(&path).with_context(|| format!("cannot create {}", path.display()))?;
         let server = Self {
@@ -98,11 +97,7 @@ fn prepare_directory(directory: &Path) -> Result<()> {
     Ok(())
 }
 
-/// A tunnel that was killed leaves its socket behind, and nobody answers there any more.
 fn remove_abandoned_sockets(directory: &Path) {
-    let is_abandoned = |path: &PathBuf| {
-        UnixStream::connect(path).is_err_and(|error| error.kind() == io::ErrorKind::ConnectionRefused)
-    };
     for path in list_sockets(directory).unwrap_or_default().iter().filter(|path| is_abandoned(path)) {
         let _ = fs::remove_file(path);
     }
