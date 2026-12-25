@@ -33,12 +33,26 @@ impl SystemTun {
         let device = Self::open(unit).context("cannot create a utun interface (root is needed)")?;
         setup::run_all(&setup::macos_commands(&device.name, config))?;
         // An early return drops the device, which removes the interface and its routes.
-        setup::macos_route_checks(&device.name, config).iter().try_for_each(setup::RouteCheck::run)?;
+        let networks: Vec<_> = config.allowed_networks().collect();
+        setup::macos_route_checks(&device.name, &networks).iter().try_for_each(setup::RouteCheck::run)?;
         Ok(device)
     }
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Changes the routes of a running interface to those of a new config.
+    pub fn replace_routes(name: &str, previous: &Config, next: &Config) -> Result<()> {
+        let previous: Vec<_> = previous.allowed_networks().collect();
+        let next: Vec<_> = next.allowed_networks().collect();
+        let changes = setup::route_changes(name, &previous, &next, setup::macos_route_command);
+        setup::apply_route_changes(&changes)?;
+        let added: Vec<_> = next.into_iter().filter(|network| !previous.contains(network)).collect();
+        setup::macos_route_checks(name, &added)
+            .iter()
+            .try_for_each(setup::RouteCheck::run)
+            .inspect_err(|_| setup::undo_route_changes(&changes))
     }
 
     fn open(unit: u32) -> Result<Self> {

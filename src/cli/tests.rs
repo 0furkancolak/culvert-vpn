@@ -9,7 +9,10 @@ fn recognizes_every_command() {
     let path = PathBuf::from("file");
     assert_eq!(parse_words(&["genkey", "file"]).unwrap(), Command::GenerateKey { key_file: path.clone() });
     assert_eq!(parse_words(&["pubkey", "file"]).unwrap(), Command::ShowPublicKey { key_file: path.clone() });
-    assert_eq!(parse_words(&["run", "file"]).unwrap(), Command::RunPeer { config_file: path });
+    assert_eq!(
+        parse_words(&["run", "file"]).unwrap(),
+        Command::RunPeer { config_file: path, log_file: None }
+    );
     assert_eq!(parse_words(&["--help"]).unwrap(), Command::Help);
 }
 
@@ -66,4 +69,13 @@ fn init_accepts_a_device_count_and_networks() {
         let message = parse_words(&["init", "home", "a:1", option, value]).unwrap_err().to_string();
         assert!(message.starts_with(option), "{message}");
     }
+}
+
+#[test]
+fn running_in_the_background_needs_a_log_file() {
+    let words = ["run", "a.toml", "--background", "--log-file", "vpn.log"];
+    let expected = Command::RunInBackground { config_file: "a.toml".into(), log_file: "vpn.log".into() };
+    assert_eq!(parse_words(&words).unwrap(), expected);
+    let message = parse_words(&["run", "a.toml", "--background"]).unwrap_err().to_string();
+    assert!(message.contains("needs --log-file"), "{message}");
 }

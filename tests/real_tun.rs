@@ -103,6 +103,12 @@ impl Drop for Site {
             let _ = process.kill();
             let _ = process.wait();
         }
+        // A background tunnel is not a child of the test.
+        let listed = Command::new("ip").args(["netns", "pids", &self.namespace]).output();
+        let processes = listed.map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+        for process in processes.unwrap_or_default().split_whitespace() {
+            let _ = Command::new("kill").arg(process).status();
+        }
         let _ = fs::remove_dir_all(self.private_etc());
         let _ = Command::new("ip").args(["netns", "delete", &self.namespace]).status();
     }
@@ -295,4 +301,84 @@ fn devices_made_by_init_connect_and_report_their_status() {
     second.stop_with("-INT");
     first.stop_with("-TERM");
     assert_eq!(succeed(&mut first.command(PROGRAM, &["status", &name, "--json"])).trim(), "[]");
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn background_tunnel_reloads_its_config_and_stops_on_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let site = Site::new("background", directory.path());
+    let name = format!("bg{}", std::process::id());
+    let own_key = site.generate_key();
+    let other_key = |file: &str| succeed(&mut site.command(PROGRAM, &["genkey", file])).trim().to_owned();
+    let peer = |file: &str, ip: &str| {
+        format!("[[peer]]\npublic_key = \"{}\"\nallowed_ips = [\"{ip}\"]\n", other_key(file))
+    };
+    let interface = format!(
+        "[interface]\nprivate_key_file = \"private.key\"\naddress = \"10.7.0.1/24\"\n\
+         listen = \"127.0.0.1:0\"\nname = \"{name}\"\n"
+    );
+    let first = interface + &peer("b.key", "10.8.0.0/24");
+    let write_config = |text: &str| fs::write(site.directory.join("peer.toml"), text).unwrap();
+    let routes = || succeed(&mut site.command("ip", &["route", "show"]));
+    write_config(&first);
+    let start = ["run", "peer.toml", "--background", "--log-file", "log"];
+    assert!(succeed(&mut site.command(PROGRAM, &start)).contains("runs in the background"));
+
+    let reload = || succeed(&mut site.command(PROGRAM, &["reload", &name]));
+    write_config(&(first.replace("10.8.0.0/24", "10.10.0.0/24") + &peer("c.key", "10.9.0.0/24")));
+    reload();
+    site.wait_for_log("reloaded peer.toml");
+    assert!(routes().contains("10.9.0.0/24") && routes().contains("10.10.0.0/24"), "{}", routes());
+    assert!(!routes().contains("10.8.0.0/24"), "{}", routes());
+
+    // Neither a broken file nor the device's own key may change anything.
+    let before = routes();
+    write_config("[interface");
+    reload();
+    site.wait_for_log("not reloaded");
+    write_config(
+        &(first.clone() + &format!("[[peer]]\npublic_key = \"{own_key}\"\nallowed_ips = [\"10.9.9.9\"]\n")),
+    );
+    reload();
+    site.wait_for_log("own public key");
+    write_config(&first.replace("10.7.0.1/24", "10.7.0.5/24"));
+    reload();
+    site.wait_for_log("only [[peer]] sections can change");
+    assert_eq!(routes(), before);
+
+    succeed(&mut site.command("ip", &["link", "add", "side", "type", "veth", "peer", "name", "far"]));
+    for end in ["side", "far"] {
+        succeed(&mut site.command("ip", &["link", "set", end, "up"]));
+    }
+    succeed(&mut site.command("ip", &["route", "add", "10.9.0.128/25", "dev", "side"]));
+    site.wait_for_log("traffic for 10.9.0.128/25 on side leaves WITHOUT the tunnel");
+    succeed(&mut site.command("ip", &["link", "delete", "side"]));
+    site.wait_for_log("the route 10.9.0.128/25 on side is gone");
+
+    assert!(succeed(&mut site.command(PROGRAM, &["down", &name])).contains("stopped"));
+    assert!(!site.has_interface(&name));
+}
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn restarted_server_calls_its_client_back_at_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = Site::new("recall-server", directory.path());
+    let mut client = Site::new("recall-client", directory.path());
+    connect_with_cable(&server, &client);
+    let (server_key, client_key) = (server.generate_key(), client.generate_key());
+    server.start(&server_config(&client_key));
+    client.start(&client_config(&server_key));
+    client.wait_for_log("connected");
+    assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
+
+    server.stop_with("-TERM");
+    let restart = Instant::now();
+    server.start(&server_config(&client_key));
+    server.wait_for_log("connected");
+    assert!(client.ping(&["10.7.0.1"]), "{}", client.log());
+    assert!(restart.elapsed() < Duration::from_secs(5), "took {:?}", restart.elapsed());
+    client.stop_with("-INT");
+    server.stop_with("-TERM");
 }

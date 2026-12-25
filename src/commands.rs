@@ -1,24 +1,17 @@
 use std::io::Write;
-use std::net::UdpSocket;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, ensure};
-use boringtun::x25519::StaticSecret;
-use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::cli::{Command, StatusFormat, USAGE};
-use crate::config::{Config, PeerConfig, reject_own_key};
+use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
-use crate::ip_net::IpNet;
+use crate::service::{join, load};
 use crate::status::client::read_all;
-use crate::status::server::StatusServer;
 use crate::status::text::describe_all;
-use crate::tun::SystemTun;
-use crate::tunnel::{Environment, Tunnel};
-use crate::{keys, log, status};
+use crate::{keys, status};
 
+mod control;
 mod devices;
 
 pub fn execute(command: Command) -> Result<()> {
@@ -32,7 +25,14 @@ pub fn execute(command: Command) -> Result<()> {
         }
         Command::CheckConfig { config_file } => check_config(&config_file),
         Command::ShowStatus { interface, format } => show_status(interface.as_deref(), format),
-        Command::RunPeer { config_file } => run_peer(&config_file),
+        Command::RunPeer { config_file, log_file } => {
+            control::run_in_foreground(&config_file, log_file.as_deref())
+        }
+        Command::RunInBackground { config_file, log_file } => {
+            control::run_in_background(&config_file, &log_file)
+        }
+        Command::Stop { interface } => control::stop(interface.as_deref()),
+        Command::Reload { interface } => control::reload(interface.as_deref()),
         Command::Version => print_result(concat!("culvert-vpn ", env!("CARGO_PKG_VERSION"))),
         Command::Help => print_result(USAGE),
     }
@@ -59,7 +59,7 @@ fn show_public_key(key_file: &Path) -> Result<()> {
 }
 
 fn check_config(config_file: &Path) -> Result<()> {
-    let (config, private_key) = load_peer(config_file)?;
+    let (config, private_key) = load(config_file)?;
     let interface = &config.interface;
     let mut lines = vec![
         format!("{} is valid", config_file.display()),
@@ -82,37 +82,6 @@ fn describe_peer(peer: &PeerConfig) -> String {
     format!("  peer {name}{key}\n    allowed IPs: {}\n    endpoint: {endpoint}", join(&peer.allowed_ips))
 }
 
-fn load_peer(config_file: &Path) -> Result<(Config, StaticSecret)> {
-    let config = Config::load(config_file)?;
-    let private_key =
-        keys::load_private_key(&config.interface.private_key_file).context("cannot use private_key_file")?;
-    reject_own_key(&config.peers, &keys::public_key_of(&private_key))?;
-    Ok((config, private_key))
-}
-
-fn run_peer(config_file: &Path) -> Result<()> {
-    let (config, private_key) = load_peer(config_file)?;
-    let stop = stop_on_signals()?;
-
-    let socket = UdpSocket::bind(config.interface.listen)
-        .with_context(|| format!("cannot listen on {}", config.interface.listen))?;
-    let listening_on = socket.local_addr()?;
-    let device = SystemTun::create(&config)?;
-    let interface = device.name().to_owned();
-    let addresses = &config.interface.addresses;
-    log::line(format_args!("interface {interface} is up with address {}", join(addresses)));
-    log::line(format_args!("listening on {listening_on}, press Ctrl+C to stop"));
-
-    let mut tunnel = Tunnel::new(device, socket, private_key, &config.peers, Environment::system())?;
-    match StatusServer::start(&status::default_directory(), &interface, addresses) {
-        Ok(server) => tunnel.serve_status(server),
-        Err(error) => log::line(format_args!("the status command will not see this tunnel: {error:#}")),
-    }
-    tunnel.run(&stop)?;
-    log::line("stopped");
-    Ok(())
-}
-
 fn show_status(interface: Option<&str>, format: StatusFormat) -> Result<()> {
     let mut tunnels = read_all(&status::default_directory())?;
     tunnels.retain(|tunnel| interface.is_none_or(|name| tunnel.interface == name));
@@ -125,18 +94,6 @@ fn show_status(interface: Option<&str>, format: StatusFormat) -> Result<()> {
     }
 }
 
-fn join(networks: &[IpNet]) -> String {
-    networks.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
-}
-
 fn print_result(text: &str) -> Result<()> {
     writeln!(std::io::stdout(), "{text}").context("cannot write the result")
-}
-
-fn stop_on_signals() -> Result<Arc<AtomicBool>> {
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM] {
-        signal_hook::flag::register(signal, Arc::clone(&stop)).context("cannot install signal handler")?;
-    }
-    Ok(stop)
 }

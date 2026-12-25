@@ -11,6 +11,7 @@ pub mod keys;
 pub mod log;
 pub mod routes;
 pub mod routing;
+pub mod service;
 pub mod status;
 pub mod tun;
 pub mod tunnel;

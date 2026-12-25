@@ -12,7 +12,6 @@ use super::DropReason;
 use super::resolver::{Lookup, LookupResult, NameLookup};
 use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
-use crate::ip_net::IpNet;
 use crate::keys::SharedKey;
 use crate::status::PeerStatus;
 use crate::{keys, log};
@@ -50,13 +49,14 @@ pub enum Opened<'a> {
 
 pub struct Peer {
     pub public_key: PublicKey,
+    /// Marks datagrams for this peer. It never changes, unlike the position in the config.
+    pub index: u32,
+    config: PeerConfig,
     /// Names the peer in log lines.
     name: String,
-    device_name: Option<String>,
     protocol: Tunn,
     endpoint: Option<SocketAddr>,
     lookup: Option<NameLookup>,
-    allowed_ips: Vec<IpNet>,
     last_heard: Option<Instant>,
     keeps_alive: bool,
     state: LinkState,
@@ -73,15 +73,12 @@ impl Peer {
         lookup: &Lookup,
     ) -> Self {
         let keepalive = config.keepalive_seconds.map(|seconds| seconds.get());
-        let (endpoint, name) = match config.endpoint.clone() {
-            Some(Endpoint::Address(address)) => (Some(address), None),
-            Some(Endpoint::Name(name)) => (None, Some(name)),
-            None => (None, None),
-        };
+        let (endpoint, lookup) = start_address(config.endpoint.as_ref(), lookup);
         Self {
             public_key: config.public_key,
+            index,
+            config: config.clone(),
             name: config.label(),
-            device_name: config.name.clone(),
             protocol: Tunn::new(
                 own_key,
                 config.public_key,
@@ -91,8 +88,7 @@ impl Peer {
                 Some(handshake_limiter),
             ),
             endpoint,
-            lookup: name.map(|name| NameLookup::new(name, Arc::clone(lookup))),
-            allowed_ips: config.allowed_ips.clone(),
+            lookup,
             last_heard: None,
             keeps_alive: keepalive.is_some(),
             state: LinkState::Idle,
@@ -105,14 +101,50 @@ impl Peer {
         self.endpoint
     }
 
+    /// Whether the running session can go on under a new config.
+    pub fn can_adopt(&self, config: &PeerConfig) -> bool {
+        let secret = |config: &PeerConfig| config.preshared_key.as_ref().map(SharedKey::to_bytes);
+        self.public_key == config.public_key
+            && self.config.keepalive_seconds == config.keepalive_seconds
+            && secret(&self.config) == secret(config)
+    }
+
+    /// Takes over a new config and keeps the session. Only a new endpoint moves the peer.
+    pub fn adopt(&mut self, config: &PeerConfig, lookup: &Lookup) -> AddressChange {
+        let is_moving = config.endpoint.is_some() && config.endpoint != self.config.endpoint;
+        self.name = config.label();
+        self.config = config.clone();
+        if is_moving {
+            (self.endpoint, self.lookup) = start_address(config.endpoint.as_ref(), lookup);
+            return AddressChange::Changed;
+        }
+        if config.endpoint.is_none() {
+            self.lookup = None;
+        }
+        AddressChange::Unchanged
+    }
+
+    /// The address of a peer that is not written in the config.
+    pub fn learned_endpoint(&self) -> Option<SocketAddr> {
+        self.endpoint.filter(|_| self.config.endpoint.is_none())
+    }
+
+    /// Tries an address from an earlier run. The device may be off, so silence is not a mistake.
+    pub fn recall_endpoint(&mut self, address: SocketAddr) {
+        if self.config.endpoint.is_none() && self.endpoint.is_none() {
+            self.endpoint = Some(address);
+            self.was_silence_reported = true;
+        }
+    }
+
     pub fn status(&self) -> PeerStatus {
         let (last_handshake, sent_bytes, received_bytes, _loss, round_trip) = self.protocol.stats();
         PeerStatus {
-            name: self.device_name.clone(),
+            name: self.config.name.clone(),
             public_key: keys::encode_public_key(&self.public_key),
             endpoint: self.endpoint.map(|endpoint| endpoint.to_string()),
             endpoint_name: self.lookup.as_ref().map(|lookup| lookup.name.to_string()),
-            allowed_ips: self.allowed_ips.iter().map(ToString::to_string).collect(),
+            allowed_ips: self.config.allowed_ips.iter().map(ToString::to_string).collect(),
             last_handshake_seconds: last_handshake.map(|time| time.as_secs()),
             latency_ms: round_trip,
             sent_bytes: sent_bytes as u64,
@@ -336,6 +368,14 @@ fn choose_address(
 
 fn is_handshake_initiation(datagram: &[u8]) -> bool {
     datagram.first() == Some(&HANDSHAKE_INITIATION_TYPE)
+}
+
+fn start_address(endpoint: Option<&Endpoint>, lookup: &Lookup) -> (Option<SocketAddr>, Option<NameLookup>) {
+    match endpoint {
+        Some(Endpoint::Address(address)) => (Some(*address), None),
+        Some(Endpoint::Name(name)) => (None, Some(NameLookup::new(name.clone(), Arc::clone(lookup)))),
+        None => (None, None),
+    }
 }
 
 fn is_cookie_reply(datagram: &[u8]) -> bool {

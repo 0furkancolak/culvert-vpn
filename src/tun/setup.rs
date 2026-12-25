@@ -9,6 +9,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::config::Config;
 use crate::ip_net::IpNet;
+use crate::log;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct SetupCommand {
@@ -40,27 +41,51 @@ pub fn run_all(commands: &[SetupCommand]) -> Result<()> {
     commands.iter().try_for_each(|command| command.run().map(|_| ()))
 }
 
+/// Whether a route is added to the tunnel or taken away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteAction {
+    Add,
+    Delete,
+}
+
+impl RouteAction {
+    fn opposite(self) -> Self {
+        match self {
+            Self::Add => Self::Delete,
+            Self::Delete => Self::Add,
+        }
+    }
+}
+
+pub type RouteCommand = fn(RouteAction, &str, IpNet) -> SetupCommand;
+
 pub fn linux_commands(name: &str, config: &Config) -> Vec<SetupCommand> {
     let addresses = &config.interface.addresses;
     let mtu = config.interface.mtu.to_string();
     let assign = |net: &IpNet| SetupCommand::new("ip", &["address", "add", &net.to_string(), "dev", name]);
     let mut commands: Vec<_> = addresses.iter().map(assign).collect();
     commands.push(SetupCommand::new("ip", &["link", "set", "dev", name, "mtu", &mtu, "up"]));
-    // Linux already routes the interface's own networks to it, and refuses the same route twice.
-    let routes = config
-        .allowed_networks()
-        .filter(|network| addresses.iter().all(|address| address.network() != *network));
-    commands.extend(routes.map(|network| {
-        SetupCommand::new(
-            "ip",
-            &[ip_version_option(network), "route", "add", &network.to_string(), "dev", name],
-        )
-    }));
+    commands.extend(
+        linux_routed_networks(config)
+            .into_iter()
+            .map(|network| linux_route_command(RouteAction::Add, name, network)),
+    );
     commands
 }
 
-fn ip_version_option(network: IpNet) -> &'static str {
-    if network.address().is_ipv4() { "-4" } else { "-6" }
+/// Linux already routes the interface's own networks to it, and refuses the same route twice.
+pub fn linux_routed_networks(config: &Config) -> Vec<IpNet> {
+    let is_own = |network: &IpNet| config.interface.addresses.iter().any(|own| own.network() == *network);
+    config.allowed_networks().filter(|network| !is_own(network)).collect()
+}
+
+pub fn linux_route_command(action: RouteAction, name: &str, network: IpNet) -> SetupCommand {
+    let family = if network.address().is_ipv4() { "-4" } else { "-6" };
+    let action = match action {
+        RouteAction::Add => "add",
+        RouteAction::Delete => "delete",
+    };
+    SetupCommand::new("ip", &[family, "route", action, &network.to_string(), "dev", name])
 }
 
 pub fn macos_commands(name: &str, config: &Config) -> Vec<SetupCommand> {
@@ -68,11 +93,57 @@ pub fn macos_commands(name: &str, config: &Config) -> Vec<SetupCommand> {
     let mut commands: Vec<_> =
         config.interface.addresses.iter().map(|address| macos_assign_address(name, *address)).collect();
     commands.push(SetupCommand::new("ifconfig", &[name, "mtu", &mtu, "up"]));
-    commands.extend(config.allowed_networks().map(|network| {
-        let family = format!("-{}", address_family(network));
-        SetupCommand::new("route", &["-q", "-n", "add", &family, &network.to_string(), "-interface", name])
-    }));
+    commands.extend(
+        config.allowed_networks().map(|network| macos_route_command(RouteAction::Add, name, network)),
+    );
     commands
+}
+
+pub fn macos_route_command(action: RouteAction, name: &str, network: IpNet) -> SetupCommand {
+    let family = format!("-{}", address_family(network));
+    let action = match action {
+        RouteAction::Add => "add",
+        RouteAction::Delete => "delete",
+    };
+    SetupCommand::new("route", &["-q", "-n", action, &family, &network.to_string(), "-interface", name])
+}
+
+/// Commands that turn one set of routes into another, each with the command that undoes it.
+/// New routes come first, because only adding them is likely to fail.
+pub fn route_changes(
+    name: &str,
+    previous: &[IpNet],
+    next: &[IpNet],
+    command: RouteCommand,
+) -> Vec<(SetupCommand, SetupCommand)> {
+    let added = next.iter().filter(|network| !previous.contains(network)).map(|net| (RouteAction::Add, net));
+    let removed =
+        previous.iter().filter(|network| !next.contains(network)).map(|net| (RouteAction::Delete, net));
+    added
+        .chain(removed)
+        .map(|(action, network)| {
+            (command(action, name, *network), command(action.opposite(), name, *network))
+        })
+        .collect()
+}
+
+/// Runs all changes, or none: after a failure the earlier ones are undone.
+pub fn apply_route_changes(changes: &[(SetupCommand, SetupCommand)]) -> Result<()> {
+    for (position, (change, _)) in changes.iter().enumerate() {
+        if let Err(error) = change.run() {
+            undo_route_changes(&changes[..position]);
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+pub fn undo_route_changes(changes: &[(SetupCommand, SetupCommand)]) {
+    for (_, undo) in changes.iter().rev() {
+        if let Err(error) = undo.run() {
+            log::line(format_args!("cannot restore a route: {error:#}"));
+        }
+    }
 }
 
 fn macos_assign_address(name: &str, address: IpNet) -> SetupCommand {
@@ -117,13 +188,13 @@ impl RouteCheck {
     }
 }
 
-pub fn macos_route_checks(name: &str, config: &Config) -> Vec<RouteCheck> {
+pub fn macos_route_checks(name: &str, networks: &[IpNet]) -> Vec<RouteCheck> {
     let check = |(network, address): (IpNet, IpAddr)| {
         let family = format!("-{}", address_family(network));
         let lookup = SetupCommand::new("route", &["-n", "get", &family, &address.to_string()]);
         RouteCheck { lookup, address, network, interface: name.to_owned() }
     };
-    config.allowed_networks().flat_map(first_and_last_address).map(check).collect()
+    networks.iter().copied().flat_map(first_and_last_address).map(check).collect()
 }
 
 /// Both ends of a network, or its only address. `network` must have its host bits cleared.

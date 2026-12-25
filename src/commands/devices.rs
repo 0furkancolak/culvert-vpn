@@ -4,12 +4,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 
-use super::{load_peer, print_result};
+use super::print_result;
 use crate::cli::{Ipv6Choice, NetworkRequest};
 use crate::endpoint::Endpoint;
 use crate::example::{self, CONFIG_FILE, Plan, networks};
 use crate::ip_net::IpNet;
 use crate::routes::{self, Route, find_overlap};
+use crate::service::load;
 use crate::{config, keys, log};
 
 const IPV4_BY_DEFAULT: &str = "10.77.0.0/24";
@@ -94,12 +95,12 @@ fn copy_instructions(name: &str, folder: &Path) -> String {
 }
 
 pub fn add_device(config_file: &Path, folder: &Path, endpoint: &Endpoint) -> Result<()> {
-    let (_, private_key) = load_peer(config_file)?;
+    let (_, private_key) = load(config_file)?;
     let text = config::read_limited(config_file)?;
     let own_key = keys::public_key_of(&private_key);
     let addition = example::create_addition(&text, &own_key, endpoint, folder)?;
     print_result(&format!(
-        "{}\n\nADD THIS TO {} ON THIS DEVICE, then restart culvert-vpn here:\n\n{}",
+        "{}\n\nADD THIS TO {} ON THIS DEVICE, then run: sudo culvert-vpn reload\n\n{}",
         copy_instructions(&addition.device.name, folder),
         config_file.display(),
         addition.peer_block.trim_end(),

@@ -57,15 +57,20 @@ fn route_output(interface_line: &str) -> String {
     )
 }
 
+fn networks(config: &Config) -> Vec<IpNet> {
+    config.allowed_networks().collect()
+}
+
 fn first_route_check() -> RouteCheck {
-    let mut checks = macos_route_checks("utun7", &config("10.7.0.1/24", "\"192.168.5.9/24\""));
+    let mut checks = macos_route_checks("utun7", &networks(&config("10.7.0.1/24", "\"192.168.5.9/24\"")));
     checks.remove(0)
 }
 
 #[test]
 fn macos_looks_up_both_ends_of_every_allowed_network() {
     let config = config("10.7.0.1/24", "\"10.7.0.0/24\", \"10.8.0.2\", \"fd00::5/64\", \"fd01::1\"");
-    let lookups = macos_route_checks("utun7", &config).into_iter().map(|check| check.lookup).collect();
+    let lookups =
+        macos_route_checks("utun7", &networks(&config)).into_iter().map(|check| check.lookup).collect();
     assert_eq!(
         lines(lookups),
         [
@@ -124,4 +129,22 @@ fn both_address_families_are_assigned() {
             "ifconfig utun7 mtu 1420 up",
         ]
     );
+}
+
+#[test]
+fn route_changes_add_first_and_can_be_undone() {
+    let nets = |texts: &[&str]| texts.iter().map(|text| text.parse().unwrap()).collect::<Vec<IpNet>>();
+    let changes = route_changes(
+        "vpn0",
+        &nets(&["10.8.0.0/24", "10.9.0.0/24"]),
+        &nets(&["10.9.0.0/24", "fd77::/64"]),
+        linux_route_command,
+    );
+    let as_text = |command: &SetupCommand| command.arguments.join(" ");
+    let texts: Vec<_> = changes.iter().map(|(change, undo)| (as_text(change), as_text(undo))).collect();
+    let expected = [
+        ("-6 route add fd77::/64 dev vpn0", "-6 route delete fd77::/64 dev vpn0"),
+        ("-4 route delete 10.8.0.0/24 dev vpn0", "-4 route add 10.8.0.0/24 dev vpn0"),
+    ];
+    assert_eq!(texts, expected.map(|(change, undo)| (change.to_owned(), undo.to_owned())));
 }

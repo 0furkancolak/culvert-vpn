@@ -35,6 +35,16 @@ impl SystemTun {
         &self.name
     }
 
+    /// Changes the routes of a running interface to those of a new config.
+    pub fn replace_routes(name: &str, previous: &Config, next: &Config) -> Result<()> {
+        setup::apply_route_changes(&setup::route_changes(
+            name,
+            &setup::linux_routed_networks(previous),
+            &setup::linux_routed_networks(next),
+            setup::linux_route_command,
+        ))
+    }
+
     fn open(requested_name: &str) -> Result<Self> {
         let file = OpenOptions::new()
             .read(true)

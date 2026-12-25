@@ -16,6 +16,7 @@ const COOKIE_REPLY_SIZE: usize = 64;
 const HANDSHAKE_CHECKS_PER_SECOND: u64 = 100;
 /// The protocol library gives each session one byte of the receiver index, the rest is the peer.
 const SESSION_INDEX_BITS: u32 = 8;
+pub const MAX_PEER_INDEX: u32 = u32::MAX >> SESSION_INDEX_BITS;
 
 /// Finds the peer a datagram belongs to, and slows down handshake floods before any costly work.
 pub struct Gate {
@@ -56,8 +57,8 @@ impl Gate {
             Packet::PacketCookieReply(reply) => reply.receiver_idx,
             Packet::PacketData(data) => data.receiver_idx,
         };
-        let position = usize::try_from(receiver_index >> SESSION_INDEX_BITS).ok()?;
-        (position < peers.len()).then_some(PeerId(position))
+        let index = receiver_index >> SESSION_INDEX_BITS;
+        peers.iter().position(|peer| peer.index == index).map(PeerId)
     }
 
     fn find_initiator(&self, handshake: &HandshakeInit, peers: &[Peer]) -> Option<PeerId> {

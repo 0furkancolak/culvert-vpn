@@ -28,6 +28,10 @@ Set up:
 
 Run:
   run <config.toml>                  Run a device until Ctrl+C (needs root)
+      [--log-file FILE]              Write the messages to a file
+      [--background]                 Go on without the terminal, needs --log-file
+  down [interface]                   Stop a running tunnel
+  reload [interface]                 Read the config again, unchanged peers stay connected
   status [interface] [--json]        Show the running tunnels (needs root)
 
   --version                          Print the version
@@ -40,7 +44,10 @@ pub enum Command {
     CreateNetwork(NetworkRequest),
     AddDevice { config_file: PathBuf, folder: PathBuf, endpoint: Endpoint },
     CheckConfig { config_file: PathBuf },
-    RunPeer { config_file: PathBuf },
+    RunPeer { config_file: PathBuf, log_file: Option<PathBuf> },
+    RunInBackground { config_file: PathBuf, log_file: PathBuf },
+    Stop { interface: Option<String> },
+    Reload { interface: Option<String> },
     ShowStatus { interface: Option<String>, format: StatusFormat },
     GenerateKey { key_file: PathBuf },
     GenerateSharedKey { key_file: PathBuf },
@@ -92,8 +99,18 @@ const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "run",
+        options: &[("--background", Flag), ("--log-file", WithValue)],
+        parse: parse_run,
+    },
+    CommandSyntax {
+        name: "down",
         options: &[],
-        parse: |given| Ok(Command::RunPeer { config_file: only_file(&given)? }),
+        parse: |given| Ok(Command::Stop { interface: optional_interface(&given)? }),
+    },
+    CommandSyntax {
+        name: "reload",
+        options: &[],
+        parse: |given| Ok(Command::Reload { interface: optional_interface(&given)? }),
     },
     CommandSyntax { name: "status", options: &[("--json", Flag)], parse: parse_status },
     CommandSyntax {
@@ -159,6 +176,16 @@ fn parse_add_device(given: Arguments) -> Result<Command> {
         folder: folder.into(),
         endpoint: parse_endpoint(endpoint)?,
     })
+}
+
+fn parse_run(given: Arguments) -> Result<Command> {
+    let config_file = only_file(&given)?;
+    let log_file = given.value("--log-file")?.map(PathBuf::from);
+    if !given.has("--background") {
+        return Ok(Command::RunPeer { config_file, log_file });
+    }
+    let log_file = log_file.context("--background needs --log-file, or nobody would see the messages")?;
+    Ok(Command::RunInBackground { config_file, log_file })
 }
 
 fn parse_status(given: Arguments) -> Result<Command> {

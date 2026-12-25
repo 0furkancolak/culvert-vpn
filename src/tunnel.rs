@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use boringtun::x25519::StaticSecret;
+use boringtun::x25519::{PublicKey, StaticSecret};
 
 use crate::clock::{Clock, system_clock};
 use crate::config::{PeerConfig, reject_own_key};
@@ -27,7 +27,7 @@ mod wake;
 
 pub use drops::DropReason;
 use drops::Drops;
-use gate::Gate;
+use gate::{Gate, MAX_PEER_INDEX};
 use peer::{AddressChange, Opened, Peer};
 use resolver::{Lookup, system_lookup};
 use wait::wait_until_readable;
@@ -60,6 +60,9 @@ pub struct Tunnel<D> {
     listen: SocketAddr,
     link: Link,
     peers: Vec<Peer>,
+    next_peer_index: u32,
+    has_started: bool,
+    lookup: Lookup,
     allowed_ips: AllowedIps,
     gate: Gate,
     wake: WakeDetector,
@@ -81,14 +84,16 @@ impl<D: TunDevice> Tunnel<D> {
         let listen = socket.local_addr().context("the UDP socket has no address")?;
         socket.set_nonblocking(true).context("cannot make the UDP socket non-blocking")?;
         let gate = Gate::new(private_key);
-        reject_own_key(peers, &gate.public_key)?;
-        Ok(Self {
+        let mut tunnel = Self {
             device,
             status_server: None,
             listen,
             link: Link { socket, drops: Drops::default() },
-            allowed_ips: collect_allowed_ips(peers),
-            peers: create_peers(peers, &gate, &environment.lookup)?,
+            allowed_ips: collect_allowed_ips(&[]),
+            peers: Vec::new(),
+            next_peer_index: 0,
+            has_started: false,
+            lookup: environment.lookup,
             gate,
             wake: WakeDetector::new((environment.clock)()),
             clock: environment.clock,
@@ -96,7 +101,67 @@ impl<D: TunDevice> Tunnel<D> {
             output: vec![0; BUFFER_SIZE].into(),
             last_tick: Instant::now(),
             last_report: Instant::now(),
-        })
+        };
+        tunnel.replace_peers(peers)?;
+        Ok(tunnel)
+    }
+
+    /// Changes who may use the tunnel. Peers that stay keep their session, and new or moved ones
+    /// are contacted. An error leaves everything as it was.
+    pub fn replace_peers(&mut self, configs: &[PeerConfig]) -> Result<()> {
+        reject_own_key(configs, &self.gate.public_key)?;
+        let count = u32::try_from(configs.len()).context("too many peers")?;
+        let end = self.next_peer_index.checked_add(count).filter(|end| *end <= MAX_PEER_INDEX);
+        end.context("too many peer changes, restart the program")?;
+
+        let mut previous = std::mem::take(&mut self.peers);
+        self.allowed_ips = collect_allowed_ips(configs);
+        for config in configs {
+            let position = previous.iter().position(|peer| peer.can_adopt(config));
+            let peer = match position.map(|position| previous.swap_remove(position)) {
+                Some(mut peer) => {
+                    if peer.adopt(config, &self.lookup) == AddressChange::Changed {
+                        self.link.send_if_any(peer.renew(&mut self.output));
+                    }
+                    peer
+                }
+                None => {
+                    let mut peer = self.create_peer(config);
+                    if self.has_started {
+                        self.link.send_if_any(peer.start(&mut self.output));
+                    }
+                    peer
+                }
+            };
+            self.peers.push(peer);
+        }
+        Ok(())
+    }
+
+    fn create_peer(&mut self, config: &PeerConfig) -> Peer {
+        let index = self.next_peer_index;
+        self.next_peer_index += 1;
+        let limiter = Arc::clone(&self.gate.limiter);
+        Peer::new(config, self.gate.private_key.clone(), index, limiter, &self.lookup)
+    }
+
+    /// Addresses of peers that connected by themselves, for `recall_endpoints` after a restart.
+    pub fn learned_endpoints(&self) -> Vec<(PublicKey, SocketAddr)> {
+        let learned = |peer: &Peer| Some((peer.public_key, peer.learned_endpoint()?));
+        self.peers.iter().filter_map(learned).collect()
+    }
+
+    /// A peer that connected before a restart still sends into the old session. Contacting it at
+    /// its last address ends that sooner than waiting until it notices.
+    pub fn recall_endpoints(&mut self, endpoints: &[(PublicKey, SocketAddr)]) {
+        let is_inside_tunnel = |ip| self.allowed_ips.peer_for(ip).is_some();
+        for (key, address) in endpoints {
+            let is_usable = check_address(*address, self.listen, is_inside_tunnel).is_ok();
+            let peer = self.peers.iter_mut().find(|peer| peer.public_key == *key);
+            if let Some(peer) = peer.filter(|_| is_usable) {
+                peer.recall_endpoint(*address);
+            }
+        }
     }
 
     /// Lets `culvert-vpn status` ask this tunnel.
@@ -106,8 +171,14 @@ impl<D: TunDevice> Tunnel<D> {
 
     /// Carries packets until `stop` becomes true.
     pub fn run(&mut self, stop: &AtomicBool) -> Result<()> {
+        self.run_supervised(stop, |_| {})
+    }
+
+    /// Like `run`, and calls `supervise` between packets, at least once per tick.
+    pub fn run_supervised(&mut self, stop: &AtomicBool, mut supervise: impl FnMut(&mut Self)) -> Result<()> {
         self.start_handshakes();
         while !stop.load(Ordering::Relaxed) {
+            supervise(self);
             self.step(TICK_INTERVAL)?;
         }
         self.report_drops();
@@ -144,9 +215,7 @@ impl<D: TunDevice> Tunnel<D> {
         // The protocol library must notice the passed time first, or it would expire the new handshake.
         self.run_timers();
         for peer in &mut self.peers {
-            if let Some((datagram, endpoint)) = peer.wake(&mut self.output) {
-                self.link.send(datagram, endpoint);
-            }
+            self.link.send_if_any(peer.wake(&mut self.output));
         }
     }
 
@@ -176,11 +245,11 @@ impl<D: TunDevice> Tunnel<D> {
         self.peers.get(peer.0).and_then(Peer::endpoint)
     }
 
-    fn start_handshakes(&mut self) {
+    /// Contacts every peer whose address is known.
+    pub fn start_handshakes(&mut self) {
+        self.has_started = true;
         for peer in &mut self.peers {
-            if let Some((datagram, endpoint)) = peer.start(&mut self.output) {
-                self.link.send(datagram, endpoint);
-            }
+            self.link.send_if_any(peer.start(&mut self.output));
         }
     }
 
@@ -199,9 +268,7 @@ impl<D: TunDevice> Tunnel<D> {
         let packet = &self.input[..length];
         let destination = boringtun::noise::Tunn::dst_address(packet).ok_or(DropReason::Invalid)?;
         let peer = self.allowed_ips.peer_for(destination).ok_or(DropReason::NoPeerForDestination)?;
-        if let Some((datagram, endpoint)) = self.peers[peer.0].seal(packet, &mut self.output)? {
-            self.link.send(datagram, endpoint);
-        }
+        self.link.send_if_any(self.peers[peer.0].seal(packet, &mut self.output)?);
         Ok(())
     }
 
@@ -247,9 +314,7 @@ impl<D: TunDevice> Tunnel<D> {
         self.gate.limiter.reset_count();
         self.refresh_peer_addresses();
         for peer in &mut self.peers {
-            if let Some((datagram, endpoint)) = peer.tick(&mut self.output) {
-                self.link.send(datagram, endpoint);
-            }
+            self.link.send_if_any(peer.tick(&mut self.output));
         }
         if self.last_report.elapsed() >= REPORT_INTERVAL {
             self.last_report = Instant::now();
@@ -262,10 +327,8 @@ impl<D: TunDevice> Tunnel<D> {
         let is_inside_tunnel = |ip| self.allowed_ips.peer_for(ip).is_some();
         let check = |address| check_address(address, self.listen, is_inside_tunnel);
         for peer in &mut self.peers {
-            if peer.refresh_address(Instant::now(), check) == AddressChange::Changed
-                && let Some((datagram, endpoint)) = peer.renew(&mut self.output)
-            {
-                self.link.send(datagram, endpoint);
+            if peer.refresh_address(Instant::now(), check) == AddressChange::Changed {
+                self.link.send_if_any(peer.renew(&mut self.output));
             }
         }
     }
@@ -283,20 +346,18 @@ fn collect_allowed_ips(peers: &[PeerConfig]) -> AllowedIps {
     }))
 }
 
-fn create_peers(configs: &[PeerConfig], gate: &Gate, lookup: &Lookup) -> Result<Vec<Peer>> {
-    let create = |(position, config)| {
-        let index = u32::try_from(position).context("too many peers")?;
-        Ok(Peer::new(config, gate.private_key.clone(), index, Arc::clone(&gate.limiter), lookup))
-    };
-    configs.iter().enumerate().map(create).collect()
-}
-
 struct Link {
     socket: UdpSocket,
     drops: Drops,
 }
 
 impl Link {
+    fn send_if_any(&mut self, outgoing: Option<(&[u8], SocketAddr)>) {
+        if let Some((datagram, receiver)) = outgoing {
+            self.send(datagram, receiver);
+        }
+    }
+
     /// UDP may lose packets anyway, so a failed send is counted and the tunnel goes on.
     fn send(&mut self, datagram: &[u8], receiver: SocketAddr) {
         if self.socket.send_to(datagram, receiver).is_err() {
