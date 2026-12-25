@@ -1,6 +1,6 @@
 # culvert-vpn
 
-İki cihaz arasında şifreli tünel kurar (küçük Tailscale).
+İki veya daha çok cihaz arasında şifreli tünel kurar (küçük Tailscale).
 
 ## Requirements
 
@@ -26,6 +26,7 @@
 - `hosts` prints lines for `/etc/hosts` and does not change the file. `completions` prints shell completions.
 - A restarted device calls peers back at their last known address, within the WireGuard protocol.
 - The speed is measured, and changes for speed are backed by measurements.
+- Ready to publish, but not published: licence, packages from `packaging/package.sh`, an original logo, a Turkish and a short English README, a changelog, and no personal paths or real keys in the files.
 - Not in scope: sending all traffic through the tunnel, NAT hole punching and relay servers.
 - Config files written for earlier versions keep working.
 - The README says this is a learning project and not for protecting real traffic.

@@ -6,7 +6,9 @@ license = "MIT"
 repository = "https://github.com/0furkancolak/culvert-vpn"
 readme = "README.md"
 publish = false
-description = "A small encrypted tunnel between two devices"
+description = "A small WireGuard-compatible encrypted tunnel between your devices"
+keywords = ["vpn", "wireguard", "tunnel", "tun", "networking"]
+categories = ["command-line-utilities", "network-programming"]
 
 [dependencies]
 anyhow = "1"

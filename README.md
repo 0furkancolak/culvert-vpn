@@ -1,8 +1,12 @@
+<p align="center"><img src="assets/logo/logo.svg" width="160" alt="culvert-vpn logosu: altından su geçen taş kemer"></p>
+
 # culvert-vpn
+
+[English](README.en.md)
 
 İki veya daha çok cihaz arasında UDP üzerinden şifreli tünel kurar (küçük Tailscale).
 
-> **Bu bir öğrenme projesidir, gerçek trafiği korumak için uygun değildir.** Kod bağımsız bir güvenlik denetiminden geçmedi. Gerçek kullanım için WireGuard veya Tailscale tercih edilebilir.
+> **Bu bir öğrenme projesidir, gerçek trafiği korumak için uygun değildir.** Programın şifrelemeyi kullanma biçimi bağımsız bir güvenlik denetiminden geçmedi, önemli trafik için kullanılmamalıdır. Gerçek kullanım için WireGuard veya Tailscale tercih edilebilir.
 
 Şifreleme bu depoda yazılmadı. WireGuard protokolünü Cloudflare'in [`boringtun`](https://github.com/cloudflare/boringtun) kütüphanesi yürütür.
 
@@ -22,14 +26,30 @@
 - Durumu canlı ekranda gösterir, bağlantı sorununun nedenini arar, arka planda çalışabilir.
 - WireGuard ayarını içe ve dışa aktarır.
 
-## Çalıştırma
+## Kurulum
 
-Rust ile derlenir. Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` sistemle gelir.
+Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` sistemle gelir.
+
+**Paketten:** Yayımlanan sürümler [Releases](https://github.com/0furkancolak/culvert-vpn/releases) sayfasında yer alır. Linux (x86_64) paketi `.tar.gz`, macOS (Apple Silicon) paketi `.zip` biçimindedir. İndirilen dosya yanındaki `SHA256SUMS` ile karşılaştırılabilir:
 
 ```sh
+sha256sum --check --ignore-missing SHA256SUMS    # macOS'ta: shasum -a 256 --check --ignore-missing SHA256SUMS
+tar -xzf culvert-vpn-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install culvert-vpn-0.1.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
+```
+
+macOS, Apple tarafından onaylanmamış paketi ilk açılışta engelleyebilir. İzin, Sistem Ayarları içinde Gizlilik ve Güvenlik bölümünden verilebilir.
+
+**Kaynaktan:** Güncel kararlı Rust gerekir.
+
+```sh
+git clone https://github.com/0furkancolak/culvert-vpn.git
+cd culvert-vpn
 cargo build --release
 sudo install target/release/culvert-vpn /usr/local/bin/
 ```
+
+## Çalıştırma
 
 En kısa yol, iki cihazın ayarını birlikte üretmektir. Komuta yeni bir klasör adı ve birinci cihazın dışarıdan erişilen adresi verilir:
 
@@ -313,3 +333,9 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 - `status` yalnızca o anki durumu gösterir, geçmiş tutmaz. Yanıt vermeyen tünel için uyarı yazıp diğerlerini gösterir.
 - Paketler tek iş parçacığında işlenir.
 - Windows desteklenmez.
+
+## Lisans
+
+[MIT](LICENSE). Kullanılan kütüphanelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Güvenlik açıkları [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirilebilir. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+
+WireGuard, Jason A. Donenfeld'in tescilli markasıdır. Bu proje WireGuard, Tailscale veya Cloudflare ile bağlantılı değildir.
