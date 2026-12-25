@@ -49,11 +49,13 @@ fn failing_command_is_reported_with_its_output() {
     assert!(message.contains("`ls /no/such/path` failed: "), "{message}");
 }
 
-/// Written by hand after the format in Apple's `route.c`, not captured on a Mac.
+/// The format of `route` on macOS 27.3.
 fn route_output(interface_line: &str) -> String {
     format!(
         "   route to: 192.168.5.0\ndestination: 192.168.5.0\n       mask: 255.255.255.0\n\
-         {interface_line}      flags: <UP,DONE,STATIC>\n recvpipe  sendpipe  ssthresh  rtt,msec\n"
+         {interface_line}      flags: <UP,DONE,CLONING,STATIC>\n\
+         \u{20}recvpipe  sendpipe  ssthresh  rtt,msec    rttvar  hopcount      mtu     expire\n\
+         \u{20}      0         0         0         0         0         0      1420         0 \n"
     )
 }
 
@@ -74,12 +76,12 @@ fn macos_looks_up_both_ends_of_every_allowed_network() {
     assert_eq!(
         lines(lookups),
         [
-            "route -n get -inet 10.7.0.0",
-            "route -n get -inet 10.7.0.255",
-            "route -n get -inet 10.8.0.2",
-            "route -n get -inet6 fd00::",
-            "route -n get -inet6 fd00::ffff:ffff:ffff:ffff",
-            "route -n get -inet6 fd01::1",
+            "route -n get -inet -host 10.7.0.0",
+            "route -n get -inet -host 10.7.0.255",
+            "route -n get -inet -host 10.8.0.2",
+            "route -n get -inet6 -host fd00::",
+            "route -n get -inet6 -host fd00::ffff:ffff:ffff:ffff",
+            "route -n get -inet6 -host fd01::1",
         ]
     );
 }
@@ -87,6 +89,17 @@ fn macos_looks_up_both_ends_of_every_allowed_network() {
 #[test]
 fn route_through_the_tunnel_is_accepted() {
     first_route_check().verify(&route_output("  interface: utun7\n")).unwrap();
+}
+
+/// Only reads the routing table, which needs no root.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_real_route_command_is_understood() {
+    let loopback = ["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
+    let run_all = |name| macos_route_checks(name, &loopback).iter().try_for_each(RouteCheck::run);
+    run_all("lo0").unwrap();
+    let message = run_all("utun7").unwrap_err().to_string();
+    assert!(message.ends_with("its route uses lo0"), "{message}");
 }
 
 #[test]

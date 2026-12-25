@@ -191,7 +191,8 @@ impl RouteCheck {
 pub fn macos_route_checks(name: &str, networks: &[IpNet]) -> Vec<RouteCheck> {
     let check = |(network, address): (IpNet, IpAddr)| {
         let family = format!("-{}", address_family(network));
-        let lookup = SetupCommand::new("route", &["-n", "get", &family, &address.to_string()]);
+        // Without `-host`, an address such as 10.0.0.0 is looked up as the whole network 10.0.0.0/8.
+        let lookup = SetupCommand::new("route", &["-n", "get", &family, "-host", &address.to_string()]);
         RouteCheck { lookup, address, network, interface: name.to_owned() }
     };
     networks.iter().copied().flat_map(first_and_last_address).map(check).collect()
