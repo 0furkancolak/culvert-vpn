@@ -67,6 +67,22 @@ impl IpNet {
             && Self { address, prefix: self.prefix }.network() == self.network()
     }
 
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.contains(other.address) || other.contains(self.address)
+    }
+
+    /// The address with this number inside the network, if a device can use it.
+    pub fn host_number(&self, number: u32) -> Option<IpAddr> {
+        let address = match self.network().address {
+            IpAddr::V4(first) => IpAddr::V4(Ipv4Addr::from_bits(first.to_bits().checked_add(number)?)),
+            IpAddr::V6(first) => {
+                IpAddr::V6(Ipv6Addr::from_bits(first.to_bits().checked_add(u128::from(number))?))
+            }
+        };
+        let is_broadcast = address.is_ipv4() && address == self.last_address();
+        (number > 0 && self.contains(address) && !is_broadcast).then_some(address)
+    }
+
     fn host_bits(&self) -> u32 {
         u32::from(address_bits(self.address) - self.prefix)
     }

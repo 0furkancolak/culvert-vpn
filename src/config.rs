@@ -233,7 +233,7 @@ pub fn validate_device_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_limited(path: &Path) -> Result<String> {
+pub fn read_limited(path: &Path) -> Result<String> {
     let mut text = String::new();
     File::open(path)?.take(MAX_CONFIG_SIZE + 1).read_to_string(&mut text)?;
     ensure!(text.len() as u64 <= MAX_CONFIG_SIZE, "file is larger than {MAX_CONFIG_SIZE} bytes");

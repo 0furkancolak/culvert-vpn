@@ -1,65 +1,151 @@
-//! Example configs and keys for two devices, ready to run.
+//! Ready to run configs and keys: for a new network, or for one more device in an existing one.
+//!
+//! The devices form a star. The first one has a known address and all others connect to it.
 
 use std::fs::{self, DirBuilder};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::ops::RangeInclusive;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use boringtun::x25519::{PublicKey, StaticSecret};
 
 use crate::config::Config;
 use crate::endpoint::Endpoint;
+use crate::ip_net::IpNet;
 use crate::keys;
 
-pub const FIRST_DEVICE: &str = "first";
-pub const SECOND_DEVICE: &str = "second";
+pub mod networks;
+
 pub const CONFIG_FILE: &str = "culvert.toml";
-const KEY_FILE: &str = "private.key";
-const FIRST_IP: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
-const SECOND_IP: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 2);
+pub const KEY_FILE: &str = "private.key";
 const OWNER_ONLY: u32 = 0o700;
 /// The system chooses a free port.
 const ANY_PORT: u16 = 0;
+const DEVICE_COUNT: RangeInclusive<u32> = 2..=100;
+const FIRST_HOST_NUMBER: u32 = 1;
+/// Bounds the search for a free address in a large network.
+const MAX_HOST_NUMBER: u32 = 65_535;
 
-struct Device {
-    folder: &'static str,
+/// A new network.
+pub struct Plan {
+    pub endpoint: Endpoint,
+    pub device_count: u32,
+    pub networks: Vec<IpNet>,
+}
+
+pub struct Device {
+    /// Also the name of its folder.
+    pub name: String,
     private_key: StaticSecret,
     config: String,
 }
 
-/// Creates `folder` with one folder per device in it. The first device is reached at `endpoint`.
-pub fn create(folder: &Path, endpoint: &Endpoint) -> Result<()> {
-    let devices = design(endpoint);
-    for device in &devices {
-        Config::parse(&device.config).context("this address cannot be used")?;
-    }
+pub struct Addition {
+    pub device: Device,
+    /// What the existing device's config needs in addition.
+    pub peer_block: String,
+}
+
+/// Creates `folder` with one folder per device in it, and returns the devices' names.
+pub fn create_network(folder: &Path, plan: &Plan) -> Result<Vec<String>> {
+    let devices = design(plan)?;
     create_private_directory(folder)?;
-    devices.iter().try_for_each(|device| device.write_into(folder)).inspect_err(|_| {
+    devices.iter().try_for_each(|device| device.write_to(&folder.join(&device.name))).inspect_err(|_| {
         // The folder is new, so everything in it was written here.
         let _ = fs::remove_dir_all(folder);
+    })?;
+    Ok(devices.into_iter().map(|device| device.name).collect())
+}
+
+/// Creates `folder` for a new device that connects to the device with the config `text`.
+pub fn create_addition(
+    text: &str,
+    hub_key: &PublicKey,
+    endpoint: &Endpoint,
+    folder: &Path,
+) -> Result<Addition> {
+    let name = folder.file_name().and_then(|name| name.to_str()).context("the new folder needs a name")?;
+    let addition = design_addition(text, hub_key, endpoint, name)?;
+    addition.device.write_to(folder)?;
+    Ok(addition)
+}
+
+fn design(plan: &Plan) -> Result<Vec<Device>> {
+    ensure!(
+        DEVICE_COUNT.contains(&plan.device_count),
+        "the number of devices must be between {} and {}",
+        DEVICE_COUNT.start(),
+        DEVICE_COUNT.end()
+    );
+    let hub_key = keys::generate();
+    let hub_public_key = keys::public_key_of(&hub_key);
+    let mut hub_config = format!(
+        "# The first device. The others reach it at {}.\n{}",
+        plan.endpoint,
+        interface_section(
+            &plan.networks,
+            FIRST_HOST_NUMBER,
+            listen_address(&plan.endpoint, plan.endpoint.port())
+        )?
+    );
+    let mut others = Vec::new();
+    for number in FIRST_HOST_NUMBER + 1..=plan.device_count {
+        let private_key = keys::generate();
+        let name = if number == 2 { "second".to_owned() } else { format!("device-{number}") };
+        hub_config +=
+            &format!("\n{}", peer_block(&name, &keys::public_key_of(&private_key), &plan.networks, number)?);
+        let config = leaf_config(&name, &plan.networks, number, &plan.endpoint, &hub_public_key)?;
+        others.push(Device { name, private_key, config });
+    }
+    Config::parse(&hub_config).context("this address cannot be used")?;
+    let hub = Device { name: "first".to_owned(), private_key: hub_key, config: hub_config };
+    Ok(std::iter::once(hub).chain(others).collect())
+}
+
+fn design_addition(text: &str, hub_key: &PublicKey, endpoint: &Endpoint, name: &str) -> Result<Addition> {
+    let hub = Config::parse(text)?;
+    let networks = &hub.interface.addresses;
+    let number = free_host_number(&hub).context(
+        "no free address is left in this device's networks, \
+         add-device works on the config of the device that the others connect to",
+    )?;
+    let private_key = keys::generate();
+    let peer_block = peer_block(name, &keys::public_key_of(&private_key), networks, number)?;
+    Config::parse(&format!("{text}\n{peer_block}")).context("the new device does not fit this config")?;
+    let config = leaf_config(name, networks, number, endpoint, hub_key)?;
+    Ok(Addition { device: Device { name: name.to_owned(), private_key, config }, peer_block })
+}
+
+/// A number whose address is unused in every network of the device.
+fn free_host_number(config: &Config) -> Option<u32> {
+    let is_free = |address: IpAddr| {
+        config.interface.addresses.iter().all(|own| own.address() != address)
+            && config.allowed_networks().all(|allowed| !allowed.contains(address))
+    };
+    (FIRST_HOST_NUMBER..=MAX_HOST_NUMBER).find(|number| {
+        config.interface.addresses.iter().all(|network| network.host_number(*number).is_some_and(is_free))
     })
 }
 
-fn design(endpoint: &Endpoint) -> [Device; 2] {
-    let (first_key, second_key) = (keys::generate(), keys::generate());
-    let first_config = first_config(endpoint, &keys::public_key_of(&second_key));
-    let second_config = second_config(endpoint, &keys::public_key_of(&first_key));
-    [
-        Device { folder: FIRST_DEVICE, private_key: first_key, config: first_config },
-        Device { folder: SECOND_DEVICE, private_key: second_key, config: second_config },
-    ]
+impl Device {
+    fn write_to(&self, folder: &Path) -> Result<()> {
+        write_device(folder, &self.private_key, &self.config)
+    }
 }
 
-impl Device {
-    fn write_into(&self, parent: &Path) -> Result<()> {
-        let folder = parent.join(self.folder);
-        create_private_directory(&folder)?;
-        keys::save_private_key(&folder.join(KEY_FILE), &self.private_key)?;
-        let config_file = folder.join(CONFIG_FILE);
-        fs::write(&config_file, &self.config)
-            .with_context(|| format!("cannot write {}", config_file.display()))
-    }
+/// Creates a private folder with a config and its key.
+pub fn write_device(folder: &Path, private_key: &StaticSecret, config: &str) -> Result<()> {
+    create_private_directory(folder)?;
+    let config_file = folder.join(CONFIG_FILE);
+    keys::save_private_key(&folder.join(KEY_FILE), private_key)
+        .and_then(|()| {
+            fs::write(&config_file, config).with_context(|| format!("cannot write {}", config_file.display()))
+        })
+        .inspect_err(|_| {
+            let _ = fs::remove_dir_all(folder);
+        })
 }
 
 fn create_private_directory(path: &Path) -> Result<()> {
@@ -69,42 +155,62 @@ fn create_private_directory(path: &Path) -> Result<()> {
         .with_context(|| format!("cannot create {}", path.display()))
 }
 
-fn first_config(endpoint: &Endpoint, peer_key: &PublicKey) -> String {
-    let listen = listen_address(endpoint, endpoint.port());
-    format!(
-        "# The first device. The other device reaches it at {endpoint}.\n\
+/// The config of a device that connects to the first one.
+fn leaf_config(
+    name: &str,
+    networks: &[IpNet],
+    number: u32,
+    endpoint: &Endpoint,
+    hub_key: &PublicKey,
+) -> Result<String> {
+    let config = format!(
+        "# {name}. It connects to the first device.\n\
          {interface}\n\
          [[peer]]\n\
-         public_key = \"{peer_key}\"\n\
-         allowed_ips = [\"{SECOND_IP}/32\"]\n",
-        interface = interface_section(FIRST_IP, listen),
-        peer_key = keys::encode_public_key(peer_key),
-    )
-}
-
-fn second_config(endpoint: &Endpoint, peer_key: &PublicKey) -> String {
-    let listen = listen_address(endpoint, ANY_PORT);
-    format!(
-        "# The second device. It connects to the first one.\n\
-         {interface}\n\
-         [[peer]]\n\
-         public_key = \"{peer_key}\"\n\
-         allowed_ips = [\"{FIRST_IP}/32\"]\n\
+         name = \"first\"\n\
+         public_key = \"{hub_key}\"\n\
+         # The whole network, because the other devices are reached through the first one.\n\
+         allowed_ips = [{allowed}]\n\
          endpoint = \"{endpoint}\"\n\
          # Keeps the way open through a home router.\n\
          keepalive_seconds = 25\n",
-        interface = interface_section(SECOND_IP, listen),
-        peer_key = keys::encode_public_key(peer_key),
-    )
+        interface = interface_section(networks, number, listen_address(endpoint, ANY_PORT))?,
+        hub_key = keys::encode_public_key(hub_key),
+        allowed = quoted_list(networks.iter().map(IpNet::network)),
+    );
+    Config::parse(&config).context("this address cannot be used")?;
+    Ok(config)
 }
 
-fn interface_section(address: Ipv4Addr, listen: SocketAddr) -> String {
-    format!(
-        "[interface]\n\
-         private_key_file = \"{KEY_FILE}\"\n\
-         address = \"{address}/24\"\n\
-         listen = \"{listen}\"\n"
-    )
+fn interface_section(networks: &[IpNet], number: u32, listen: SocketAddr) -> Result<String> {
+    let addresses: Vec<IpNet> = addresses(networks, number)?
+        .into_iter()
+        .zip(networks)
+        .map(|(address, network)| IpNet::new(address, network.prefix()))
+        .collect::<Result<_>>()?;
+    Ok(format!(
+        "[interface]\nprivate_key_file = \"{KEY_FILE}\"\naddress = [{}]\nlisten = \"{listen}\"\n",
+        quoted_list(addresses)
+    ))
+}
+
+fn peer_block(name: &str, key: &PublicKey, networks: &[IpNet], number: u32) -> Result<String> {
+    Ok(format!(
+        "[[peer]]\nname = \"{name}\"\npublic_key = \"{}\"\nallowed_ips = [{}]\n",
+        keys::encode_public_key(key),
+        quoted_list(addresses(networks, number)?.into_iter().map(IpNet::host))
+    ))
+}
+
+fn addresses(networks: &[IpNet], number: u32) -> Result<Vec<IpAddr>> {
+    let address = |network: &IpNet| {
+        network.host_number(number).with_context(|| format!("{network} has no room for device {number}"))
+    };
+    networks.iter().map(address).collect()
+}
+
+fn quoted_list(networks: impl IntoIterator<Item = IpNet>) -> String {
+    networks.into_iter().map(|network| format!("\"{network}\"")).collect::<Vec<_>>().join(", ")
 }
 
 /// Every address of the device, in the family of the endpoint. A loopback endpoint is a trial on

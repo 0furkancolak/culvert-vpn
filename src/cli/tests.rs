@@ -42,9 +42,28 @@ fn status_takes_an_interface_and_json_in_any_order() {
 #[test]
 fn init_needs_a_folder_and_a_usable_endpoint() {
     let parsed = parse_words(&["init", "home", "vpn.example.com:51820"]).unwrap();
-    let endpoint = "vpn.example.com:51820".parse().unwrap();
-    assert_eq!(parsed, Command::CreateExample { folder: "home".into(), endpoint });
+    let endpoint: Endpoint = "vpn.example.com:51820".parse().unwrap();
+    let expected = NetworkRequest {
+        folder: "home".into(),
+        endpoint: endpoint.clone(),
+        device_count: 2,
+        networks: vec![],
+        ipv6: Ipv6Choice::OnlyIfRequested,
+    };
+    assert_eq!(parsed, Command::CreateNetwork(expected));
     for words in [&["init", "home"][..], &["init", "home", "vpn.example.com"], &["init", "a", "b:1", "c"]] {
         assert!(parse_words(words).is_err(), "{words:?}");
+    }
+}
+
+#[test]
+fn init_accepts_a_device_count_and_networks() {
+    let words =
+        ["init", "home", "a:1", "--devices", "5", "--network", "10.9.0.0/24", "--network", "fd09::/64"];
+    let Command::CreateNetwork(request) = parse_words(&words).unwrap() else { panic!("wrong command") };
+    assert_eq!((request.device_count, request.networks.len()), (5, 2));
+    for (option, value) in [("--devices", "many"), ("--network", "10.9"), ("--network", "10.9.0.0/33")] {
+        let message = parse_words(&["init", "home", "a:1", option, value]).unwrap_err().to_string();
+        assert!(message.starts_with(option), "{message}");
     }
 }

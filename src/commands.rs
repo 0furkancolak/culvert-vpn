@@ -11,21 +11,25 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use crate::cli::{Command, StatusFormat, USAGE};
 use crate::config::{Config, PeerConfig, reject_own_key};
 use crate::endpoint::Endpoint;
-use crate::example::{CONFIG_FILE, FIRST_DEVICE, SECOND_DEVICE};
 use crate::ip_net::IpNet;
 use crate::status::client::read_all;
 use crate::status::server::StatusServer;
 use crate::status::text::describe_all;
 use crate::tun::SystemTun;
 use crate::tunnel::{Environment, Tunnel};
-use crate::{example, keys, log, status};
+use crate::{keys, log, status};
+
+mod devices;
 
 pub fn execute(command: Command) -> Result<()> {
     match command {
         Command::GenerateKey { key_file } => generate_key(&key_file),
         Command::GenerateSharedKey { key_file } => generate_shared_key(&key_file),
         Command::ShowPublicKey { key_file } => show_public_key(&key_file),
-        Command::CreateExample { folder, endpoint } => create_example(&folder, &endpoint),
+        Command::CreateNetwork(request) => devices::create_network(request),
+        Command::AddDevice { config_file, folder, endpoint } => {
+            devices::add_device(&config_file, &folder, &endpoint)
+        }
         Command::CheckConfig { config_file } => check_config(&config_file),
         Command::ShowStatus { interface, format } => show_status(interface.as_deref(), format),
         Command::RunPeer { config_file } => run_peer(&config_file),
@@ -52,26 +56,6 @@ fn generate_shared_key(key_file: &Path) -> Result<()> {
 fn show_public_key(key_file: &Path) -> Result<()> {
     let private_key = keys::load_private_key(key_file)?;
     print_result(&keys::encode_public_key(&keys::public_key_of(&private_key)))
-}
-
-fn create_example(folder: &Path, endpoint: &Endpoint) -> Result<()> {
-    example::create(folder, endpoint)?;
-    let first = folder.join(FIRST_DEVICE).join(CONFIG_FILE);
-    let second = folder.join(SECOND_DEVICE);
-    print_result(&format!(
-        "Created configs and keys for two devices.\n\n\
-         First device, reached at {endpoint}:\n  \
-           sudo culvert-vpn run {first}\n  \
-           UDP port {port} must be open to the other device.\n\n\
-         Second device:\n  \
-           COPY THIS FOLDER TO IT: {second}\n  \
-           It holds that device's private key, so use a secure way such as scp,\n  \
-           and delete it here afterwards. Nothing else needs to be copied.\n  \
-           Then run there: sudo culvert-vpn run {SECOND_DEVICE}/{CONFIG_FILE}",
-        first = first.display(),
-        port = endpoint.port(),
-        second = second.display(),
-    ))
 }
 
 fn check_config(config_file: &Path) -> Result<()> {

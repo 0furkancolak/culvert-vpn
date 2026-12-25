@@ -47,3 +47,16 @@ fn last_address_sets_host_bits() {
     assert_eq!(net("0.0.0.0/0").last_address(), ip("255.255.255.255"));
     assert_eq!(net("fd00::9/64").last_address(), ip("fd00::ffff:ffff:ffff:ffff"));
 }
+
+#[test]
+fn hosts_are_numbered_from_the_start_of_the_network() {
+    let host = |net: &str, number| net.parse::<IpNet>().unwrap().host_number(number).map(|ip| ip.to_string());
+    assert_eq!(host("10.7.0.9/24", 1).as_deref(), Some("10.7.0.1"));
+    assert_eq!(host("10.7.0.0/24", 254).as_deref(), Some("10.7.0.254"));
+    assert_eq!(host("fd77::/64", 300).as_deref(), Some("fd77::12c"));
+    // Zero is the network itself, and the last IPv4 address is for broadcasts.
+    for (net, number) in [("10.7.0.0/24", 0), ("10.7.0.0/24", 255), ("10.7.0.0/24", 256), ("10.7.0.1/32", 1)]
+    {
+        assert_eq!(host(net, number), None, "{net} {number}");
+    }
+}

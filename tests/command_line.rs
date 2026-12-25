@@ -181,3 +181,28 @@ fn check_explains_what_is_wrong() {
     assert!(text(&check().stderr).contains("own public key"));
     assert_eq!(check().status.code(), Some(1));
 }
+
+#[test]
+fn added_device_fits_after_the_shown_lines_are_pasted() {
+    let directory = tempfile::tempdir().unwrap();
+    let vpn = |arguments: &[&str]| culvert_vpn(arguments, directory.path());
+    let created =
+        vpn(&["init", "home", "192.0.2.1:7000", "--devices", "3", "--network", "10.81.0.0/24", "--ipv6"]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+    assert!(text(&created.stdout).contains("home/device-3") && text(&created.stdout).contains("ip_forward"));
+
+    let added = vpn(&["add-device", "home/first/culvert.toml", "home/phone", "192.0.2.1:7000"]);
+    let output = text(&added.stdout);
+    assert!(added.status.success(), "{}", text(&added.stderr));
+    let private_key = fs::read_to_string(directory.path().join("home/phone/private.key")).unwrap();
+    assert!(!output.contains(private_key.trim()), "a private key was printed");
+    let block = &output[output.find("[[peer]]").unwrap()..];
+    assert!(block.contains("name = \"phone\"") && block.contains("10.81.0.4/32"), "{block}");
+
+    let config_file = directory.path().join("home/first/culvert.toml");
+    let extended = fs::read_to_string(&config_file).unwrap() + "\n" + block;
+    fs::write(&config_file, extended).unwrap();
+    for config in ["home/first/culvert.toml", "home/phone/culvert.toml"] {
+        assert!(vpn(&["check", config]).status.success(), "{config}");
+    }
+}

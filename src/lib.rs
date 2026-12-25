@@ -9,6 +9,7 @@ pub mod example;
 pub mod ip_net;
 pub mod keys;
 pub mod log;
+pub mod routes;
 pub mod routing;
 pub mod status;
 pub mod tun;

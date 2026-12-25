@@ -1,29 +1,44 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::endpoint::Endpoint;
+use crate::ip_net::IpNet;
+
+mod arguments;
+
+use arguments::OptionKind::{Flag, WithValue};
+use arguments::{Arguments, KnownOption};
 
 pub const USAGE: &str = "\
-Usage:
-  culvert-vpn init <new-folder> <host:port>   Create example configs and keys for two devices,
-                                              the first one is reached at host:port
-  culvert-vpn check <config.toml>             Check a config and its key, open nothing
-  culvert-vpn run <config.toml>               Run a peer until Ctrl+C (needs root)
-  culvert-vpn status [interface] [--json]     Show the running tunnels (needs root)
-  culvert-vpn genkey <private-key-file>       Create a private key file, print its public key
-  culvert-vpn pubkey <private-key-file>       Print the public key of a private key file
-  culvert-vpn genpsk <preshared-key-file>     Create a preshared key file for one pair of devices
-  culvert-vpn --version                       Print the version
-  culvert-vpn --help                          Show this text";
+Usage: culvert-vpn <command>
 
-const COMMANDS_WITH_OPERANDS: [&str; 7] = ["init", "check", "run", "status", "genkey", "pubkey", "genpsk"];
-const JSON_OPTION: &str = "--json";
+Set up:
+  init <new-folder> <host:port>      Create configs and keys for a new network. The first device
+      [--devices N]                  is reached at host:port, the others connect to it.
+      [--network NET]... [--ipv6]    Choose the addresses inside the tunnel, or add IPv6 ones
+  add-device <config.toml> <new-folder> <host:port>
+                                     Create a config and key for one more device, and show what
+                                     to add to the existing config. The folder names the device
+  check <config.toml>                Check a config and its keys, open nothing
+  genkey <private-key-file>          Create a private key file, print its public key
+  pubkey <private-key-file>          Print the public key of a private key file
+  genpsk <preshared-key-file>        Create an extra shared key for one pair of devices
+
+Run:
+  run <config.toml>                  Run a device until Ctrl+C (needs root)
+  status [interface] [--json]        Show the running tunnels (needs root)
+
+  --version                          Print the version
+  --help                             Show this text";
+
+const DEFAULT_DEVICE_COUNT: u32 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    CreateExample { folder: PathBuf, endpoint: Endpoint },
+    CreateNetwork(NetworkRequest),
+    AddDevice { config_file: PathBuf, folder: PathBuf, endpoint: Endpoint },
     CheckConfig { config_file: PathBuf },
     RunPeer { config_file: PathBuf },
     ShowStatus { interface: Option<String>, format: StatusFormat },
@@ -34,60 +49,144 @@ pub enum Command {
     Help,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct NetworkRequest {
+    pub folder: PathBuf,
+    pub endpoint: Endpoint,
+    pub device_count: u32,
+    /// Empty if the program should choose one.
+    pub networks: Vec<IpNet>,
+    pub ipv6: Ipv6Choice,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ipv6Choice {
+    OnlyIfRequested,
+    AddRandomNetwork,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusFormat {
     Text,
     Json,
 }
 
+/// How to read the words after a command name.
+struct CommandSyntax {
+    name: &'static str,
+    options: &'static [KnownOption],
+    parse: fn(Arguments) -> Result<Command>,
+}
+
+const COMMANDS: &[CommandSyntax] = &[
+    CommandSyntax {
+        name: "init",
+        options: &[("--devices", WithValue), ("--network", WithValue), ("--ipv6", Flag)],
+        parse: parse_init,
+    },
+    CommandSyntax { name: "add-device", options: &[], parse: parse_add_device },
+    CommandSyntax {
+        name: "check",
+        options: &[],
+        parse: |given| Ok(Command::CheckConfig { config_file: only_file(&given)? }),
+    },
+    CommandSyntax {
+        name: "run",
+        options: &[],
+        parse: |given| Ok(Command::RunPeer { config_file: only_file(&given)? }),
+    },
+    CommandSyntax { name: "status", options: &[("--json", Flag)], parse: parse_status },
+    CommandSyntax {
+        name: "genkey",
+        options: &[],
+        parse: |given| Ok(Command::GenerateKey { key_file: only_file(&given)? }),
+    },
+    CommandSyntax {
+        name: "genpsk",
+        options: &[],
+        parse: |given| Ok(Command::GenerateSharedKey { key_file: only_file(&given)? }),
+    },
+    CommandSyntax {
+        name: "pubkey",
+        options: &[],
+        parse: |given| Ok(Command::ShowPublicKey { key_file: only_file(&given)? }),
+    },
+];
+
 pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command> {
     let arguments: Vec<OsString> = arguments.into_iter().collect();
-    let Some((name, operands)) = arguments.split_first() else {
+    let Some((name, rest)) = arguments.split_first() else {
         bail!("no command given\n\n{USAGE}");
     };
-    let name = name.to_string_lossy();
-    if COMMANDS_WITH_OPERANDS.contains(&name.as_ref()) {
-        return parse_operands(&name, operands);
+    if let Some(command) = COMMANDS.iter().find(|command| name == command.name) {
+        if rest.iter().any(|word| word == "--help" || word == "-h") {
+            return Ok(Command::Help);
+        }
+        return Arguments::split(rest, command.options)
+            .and_then(command.parse)
+            .map_err(|error| anyhow!("{error:#}\n\n{USAGE}"));
     }
-    match (name.as_ref(), operands) {
+    let name = name.to_string_lossy();
+    match (name.as_ref(), rest) {
         ("--version" | "-V", []) => Ok(Command::Version),
         ("help" | "--help" | "-h", []) => Ok(Command::Help),
         (unknown, _) => bail!("unknown command or arguments: {unknown}\n\n{USAGE}"),
     }
 }
 
-fn parse_operands(command: &str, operands: &[OsString]) -> Result<Command> {
-    if operands.iter().any(|operand| operand == "--help" || operand == "-h") {
-        return Ok(Command::Help);
-    }
-    let (options, operands): (Vec<&OsString>, Vec<&OsString>) =
-        operands.iter().partition(|operand| operand.as_encoded_bytes().starts_with(b"-"));
-    let format = match options[..] {
-        [] => StatusFormat::Text,
-        [option] if command == "status" && option == JSON_OPTION => StatusFormat::Json,
-        _ => bail!("unknown option, write ./ before a file name that starts with -\n\n{USAGE}"),
+fn parse_init(given: Arguments) -> Result<Command> {
+    let [folder, endpoint] = &given.operands[..] else {
+        bail!("expected a new folder and the address of the first device");
     };
-    match (command, &operands[..]) {
-        ("init", [folder, endpoint]) => {
-            Ok(Command::CreateExample { folder: folder.into(), endpoint: parse_endpoint(endpoint)? })
-        }
-        ("init", _) => bail!("expected a new folder and the address of the first device\n\n{USAGE}"),
-        ("status", []) => Ok(Command::ShowStatus { interface: None, format }),
-        ("status", [name]) => {
-            Ok(Command::ShowStatus { interface: Some(name.to_string_lossy().into_owned()), format })
-        }
-        ("status", _) => bail!("expected at most one interface name\n\n{USAGE}"),
-        ("check", [path]) => Ok(Command::CheckConfig { config_file: path.into() }),
-        ("run", [path]) => Ok(Command::RunPeer { config_file: path.into() }),
-        ("genkey", [path]) => Ok(Command::GenerateKey { key_file: path.into() }),
-        ("genpsk", [path]) => Ok(Command::GenerateSharedKey { key_file: path.into() }),
-        ("pubkey", [path]) => Ok(Command::ShowPublicKey { key_file: path.into() }),
-        _ => bail!("expected exactly one file path\n\n{USAGE}"),
+    let device_count = given.value("--devices")?.map(parse_text::<u32>).transpose();
+    let networks: Result<Vec<IpNet>> = given.values("--network").map(parse_text).collect();
+    let ipv6 = if given.has("--ipv6") { Ipv6Choice::AddRandomNetwork } else { Ipv6Choice::OnlyIfRequested };
+    Ok(Command::CreateNetwork(NetworkRequest {
+        folder: folder.into(),
+        endpoint: parse_endpoint(endpoint)?,
+        device_count: device_count.context("--devices")?.unwrap_or(DEFAULT_DEVICE_COUNT),
+        networks: networks.context("--network")?,
+        ipv6,
+    }))
+}
+
+fn parse_add_device(given: Arguments) -> Result<Command> {
+    let [config_file, folder, endpoint] = &given.operands[..] else {
+        bail!("expected an existing config, a new folder and the address of the existing device");
+    };
+    Ok(Command::AddDevice {
+        config_file: config_file.into(),
+        folder: folder.into(),
+        endpoint: parse_endpoint(endpoint)?,
+    })
+}
+
+fn parse_status(given: Arguments) -> Result<Command> {
+    let format = if given.has("--json") { StatusFormat::Json } else { StatusFormat::Text };
+    Ok(Command::ShowStatus { interface: optional_interface(&given)?, format })
+}
+
+fn only_file(given: &Arguments) -> Result<PathBuf> {
+    match &given.operands[..] {
+        [path] => Ok(path.into()),
+        _ => bail!("expected exactly one file path"),
     }
 }
 
-fn parse_endpoint(text: &OsString) -> Result<Endpoint> {
-    text.to_string_lossy().parse().map_err(|message| anyhow!("{message}\n\n{USAGE}"))
+fn optional_interface(given: &Arguments) -> Result<Option<String>> {
+    match &given.operands[..] {
+        [] => Ok(None),
+        [name] => Ok(Some(name.to_string_lossy().into_owned())),
+        _ => bail!("expected at most one interface name"),
+    }
+}
+
+fn parse_endpoint(text: &OsStr) -> Result<Endpoint> {
+    text.to_string_lossy().parse().map_err(|message| anyhow!("{message}"))
+}
+
+fn parse_text<T: std::str::FromStr<Err: std::fmt::Display>>(text: &OsStr) -> Result<T> {
+    text.to_string_lossy().parse().map_err(|error| anyhow!("{error:#}"))
 }
 
 #[cfg(test)]
