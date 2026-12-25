@@ -23,6 +23,7 @@ use crate::{example, keys, log, status};
 pub fn execute(command: Command) -> Result<()> {
     match command {
         Command::GenerateKey { key_file } => generate_key(&key_file),
+        Command::GenerateSharedKey { key_file } => generate_shared_key(&key_file),
         Command::ShowPublicKey { key_file } => show_public_key(&key_file),
         Command::CreateExample { folder, endpoint } => create_example(&folder, &endpoint),
         Command::CheckConfig { config_file } => check_config(&config_file),
@@ -37,6 +38,15 @@ fn generate_key(key_file: &Path) -> Result<()> {
     let private_key = keys::generate();
     keys::save_private_key(key_file, &private_key)?;
     print_result(&keys::encode_public_key(&keys::public_key_of(&private_key)))
+}
+
+fn generate_shared_key(key_file: &Path) -> Result<()> {
+    keys::save_shared_key(key_file, &keys::generate_shared())?;
+    print_result(&format!(
+        "Created {}. Copy it to the other device over a secure channel and set\n\
+         preshared_key_file for this pair of devices on both sides.",
+        key_file.display()
+    ))
 }
 
 fn show_public_key(key_file: &Path) -> Result<()> {
@@ -84,7 +94,8 @@ fn describe_peer(peer: &PeerConfig) -> String {
         Some(name @ Endpoint::Name(_)) => format!("{name} (not looked up)"),
     };
     let key = keys::encode_public_key(&peer.public_key);
-    format!("  peer {key}\n    allowed IPs: {}\n    endpoint: {endpoint}", join(&peer.allowed_ips))
+    let name = peer.name.as_ref().map(|name| format!("{name} ")).unwrap_or_default();
+    format!("  peer {name}{key}\n    allowed IPs: {}\n    endpoint: {endpoint}", join(&peer.allowed_ips))
 }
 
 fn load_peer(config_file: &Path) -> Result<(Config, StaticSecret)> {

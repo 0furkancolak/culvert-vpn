@@ -85,6 +85,10 @@ impl Drops {
         self.total.get(&reason).copied().unwrap_or(0)
     }
 
+    pub fn by_reason(&self) -> BTreeMap<String, u64> {
+        self.total.iter().map(|(reason, count)| (reason.to_string(), *count)).collect()
+    }
+
     pub fn sum(&self) -> u64 {
         self.total.values().sum()
     }

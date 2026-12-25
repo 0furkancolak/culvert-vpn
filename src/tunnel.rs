@@ -155,6 +155,7 @@ impl<D: TunDevice> Tunnel<D> {
             public_key: keys::encode_public_key(&self.gate.public_key),
             listen: self.listen.to_string(),
             dropped_packets: self.link.drops.sum(),
+            drops: self.link.drops.by_reason(),
             peers: self.peers.iter().map(Peer::status).collect(),
         }
     }

@@ -201,3 +201,43 @@ fn both_own_addresses_are_refused_as_allowed_ips() {
         assert!(message.contains("this device's own address"), "{message}");
     }
 }
+
+#[test]
+fn peer_names_are_read_and_must_be_distinct_labels() {
+    let named = |first: &str, second: &str| {
+        let first = peer(FIRST_KEY, "\"10.7.0.2\"", &format!("name = \"{first}\""));
+        interface("") + &first + &peer(SECOND_KEY, "\"10.7.0.3\"", &format!("name = \"{second}\""))
+    };
+    let config = Config::parse(&named("laptop", "phone-2")).unwrap();
+    assert_eq!(config.peers[1].name.as_deref(), Some("phone-2"));
+    assert_eq!(config.peers[1].label(), "phone-2");
+    for (first, second, expected) in [
+        ("laptop", "Laptop", "used twice"),
+        ("my laptop", "phone", "device name"),
+        ("-x", "phone", "device name"),
+        ("", "phone", "device name"),
+        ("a\\u001b[31m", "phone", "device name"),
+    ] {
+        let message = error_of(&named(first, second));
+        assert!(message.contains(expected), "{first}: {message}");
+    }
+}
+
+#[test]
+fn preshared_key_is_loaded_from_a_private_file_and_never_shown() {
+    let directory = tempfile::tempdir().unwrap();
+    let key_file = directory.path().join("shared.key");
+    keys::save_shared_key(&key_file, &keys::generate_shared()).unwrap();
+    let secret = std::fs::read_to_string(&key_file).unwrap();
+    let text = interface("") + &peer(FIRST_KEY, "\"10.7.0.2\"", "preshared_key_file = \"shared.key\"");
+    let config_file = directory.path().join("culvert.toml");
+    std::fs::write(&config_file, text).unwrap();
+
+    let config = Config::load(&config_file).unwrap();
+    assert!(config.peers[0].preshared_key.is_some());
+    assert!(!format!("{config:?}").contains(secret.trim()));
+
+    std::fs::set_permissions(&key_file, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    let message = format!("{:#}", Config::load(&config_file).unwrap_err());
+    assert!(message.contains("preshared_key_file") && message.contains("chmod 600"), "{message}");
+}

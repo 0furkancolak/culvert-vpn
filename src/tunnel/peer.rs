@@ -13,6 +13,7 @@ use super::resolver::{Lookup, LookupResult, NameLookup};
 use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
 use crate::ip_net::IpNet;
+use crate::keys::SharedKey;
 use crate::status::PeerStatus;
 use crate::{keys, log};
 
@@ -49,7 +50,9 @@ pub enum Opened<'a> {
 
 pub struct Peer {
     pub public_key: PublicKey,
+    /// Names the peer in log lines.
     name: String,
+    device_name: Option<String>,
     protocol: Tunn,
     endpoint: Option<SocketAddr>,
     lookup: Option<NameLookup>,
@@ -77,8 +80,16 @@ impl Peer {
         };
         Self {
             public_key: config.public_key,
-            name: keys::short_name(&config.public_key),
-            protocol: Tunn::new(own_key, config.public_key, None, keepalive, index, Some(handshake_limiter)),
+            name: config.label(),
+            device_name: config.name.clone(),
+            protocol: Tunn::new(
+                own_key,
+                config.public_key,
+                config.preshared_key.as_ref().map(SharedKey::to_bytes),
+                keepalive,
+                index,
+                Some(handshake_limiter),
+            ),
             endpoint,
             lookup: name.map(|name| NameLookup::new(name, Arc::clone(lookup))),
             allowed_ips: config.allowed_ips.clone(),
@@ -95,13 +106,15 @@ impl Peer {
     }
 
     pub fn status(&self) -> PeerStatus {
-        let (last_handshake, sent_bytes, received_bytes, _loss, _round_trip) = self.protocol.stats();
+        let (last_handshake, sent_bytes, received_bytes, _loss, round_trip) = self.protocol.stats();
         PeerStatus {
+            name: self.device_name.clone(),
             public_key: keys::encode_public_key(&self.public_key),
             endpoint: self.endpoint.map(|endpoint| endpoint.to_string()),
             endpoint_name: self.lookup.as_ref().map(|lookup| lookup.name.to_string()),
             allowed_ips: self.allowed_ips.iter().map(ToString::to_string).collect(),
             last_handshake_seconds: last_handshake.map(|time| time.as_secs()),
+            latency_ms: round_trip,
             sent_bytes: sent_bytes as u64,
             received_bytes: received_bytes as u64,
         }

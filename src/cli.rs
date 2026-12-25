@@ -14,10 +14,11 @@ Usage:
   culvert-vpn status [interface] [--json]     Show the running tunnels (needs root)
   culvert-vpn genkey <private-key-file>       Create a private key file, print its public key
   culvert-vpn pubkey <private-key-file>       Print the public key of a private key file
+  culvert-vpn genpsk <preshared-key-file>     Create a preshared key file for one pair of devices
   culvert-vpn --version                       Print the version
   culvert-vpn --help                          Show this text";
 
-const COMMANDS_WITH_OPERANDS: [&str; 6] = ["init", "check", "run", "status", "genkey", "pubkey"];
+const COMMANDS_WITH_OPERANDS: [&str; 7] = ["init", "check", "run", "status", "genkey", "pubkey", "genpsk"];
 const JSON_OPTION: &str = "--json";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub enum Command {
     RunPeer { config_file: PathBuf },
     ShowStatus { interface: Option<String>, format: StatusFormat },
     GenerateKey { key_file: PathBuf },
+    GenerateSharedKey { key_file: PathBuf },
     ShowPublicKey { key_file: PathBuf },
     Version,
     Help,
@@ -78,6 +80,7 @@ fn parse_operands(command: &str, operands: &[OsString]) -> Result<Command> {
         ("check", [path]) => Ok(Command::CheckConfig { config_file: path.into() }),
         ("run", [path]) => Ok(Command::RunPeer { config_file: path.into() }),
         ("genkey", [path]) => Ok(Command::GenerateKey { key_file: path.into() }),
+        ("genpsk", [path]) => Ok(Command::GenerateSharedKey { key_file: path.into() }),
         ("pubkey", [path]) => Ok(Command::ShowPublicKey { key_file: path.into() }),
         _ => bail!("expected exactly one file path\n\n{USAGE}"),
     }

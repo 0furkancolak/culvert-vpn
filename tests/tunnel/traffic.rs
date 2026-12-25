@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::support::*;
 use culvert_vpn::config::PeerConfig;
-use culvert_vpn::keys;
+use culvert_vpn::keys::{self, SharedKey};
 use culvert_vpn::routing::PeerId;
 use culvert_vpn::tunnel::{DropReason, Environment, Tunnel};
 
@@ -392,4 +392,26 @@ fn own_public_key_is_refused_as_a_peer() {
         Environment::system(),
     );
     assert!(result.err().unwrap().to_string().contains("own public key"));
+}
+
+#[test]
+fn preshared_key_must_be_the_same_on_both_sides() {
+    let (alice_key, bob_key) = (keys::generate(), keys::generate());
+    let shared = keys::generate_shared();
+    let with = |peer: PeerConfig, key: &SharedKey| PeerConfig { preshared_key: Some(key.clone()), ..peer };
+    let mut bob = Node::new(&bob_key, &[with(peer(&alice_key, "10.7.0.1", None), &shared)]);
+    let to_bob = peer(&bob_key, "10.7.0.2", Some(bob.address));
+    let packet = ipv4_packet([10, 7, 0, 1], [10, 7, 0, 2], b"secret");
+
+    let mut stranger = Node::new(&alice_key, &[with(to_bob.clone(), &keys::generate_shared())]);
+    stranger.write(&packet);
+    for _ in 0..5 {
+        stranger.settle();
+        bob.settle();
+    }
+    assert_eq!(bob.read(), None);
+    assert!(stranger.tunnel.dropped(DropReason::Invalid) > 0);
+
+    let mut alice = Node::new(&alice_key, &[with(to_bob, &shared)]);
+    deliver(&mut alice, &mut bob, &packet);
 }

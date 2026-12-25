@@ -50,8 +50,12 @@ impl StatusServer {
     /// the tunnel.
     pub fn answer(&self, traffic: TrafficStatus) -> io::Result<()> {
         let (client, _) = self.listener.accept()?;
-        let status =
-            TunnelStatus { interface: self.interface.clone(), addresses: self.addresses.clone(), traffic };
+        let status = TunnelStatus {
+            interface: self.interface.clone(),
+            process_id: std::process::id(),
+            addresses: self.addresses.clone(),
+            traffic,
+        };
         let document = serde_json::to_vec(&status)?;
         thread::Builder::new().name("status".into()).spawn(move || send(client, &document))?;
         Ok(())

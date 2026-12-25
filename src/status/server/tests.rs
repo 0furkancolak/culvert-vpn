@@ -8,6 +8,7 @@ fn traffic() -> TrafficStatus {
         public_key: "KEY".into(),
         listen: "127.0.0.1:1".into(),
         dropped_packets: 0,
+        drops: Default::default(),
         peers: vec![],
     }
 }

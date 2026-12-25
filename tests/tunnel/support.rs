@@ -112,10 +112,13 @@ pub fn receive_from(socket: &UdpSocket) -> Vec<u8> {
 
 pub fn peer(private_key: &StaticSecret, allowed_ip: &str, endpoint: Option<SocketAddr>) -> PeerConfig {
     PeerConfig {
+        name: None,
         public_key: keys::public_key_of(private_key),
         allowed_ips: vec![allowed_ip.parse().unwrap()],
         endpoint: endpoint.map(Endpoint::Address),
         keepalive_seconds: None,
+        preshared_key_file: None,
+        preshared_key: None,
     }
 }
 

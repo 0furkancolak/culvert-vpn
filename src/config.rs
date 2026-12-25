@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::endpoint::{Endpoint, check_address};
 use crate::ip_net::IpNet;
-use crate::keys::{deserialize_public_key, short_name};
+use crate::keys::{self, SharedKey, deserialize_public_key, short_name};
 
 mod addresses;
 
@@ -22,6 +22,7 @@ const MTU_RANGE: RangeInclusive<u16> = 576..=9000;
 /// IPv6 does not work on links with a smaller MTU.
 const MIN_IPV6_MTU: u16 = 1280;
 const MAX_INTERFACE_NAME_LENGTH: usize = 15;
+const MAX_DEVICE_NAME_LENGTH: usize = 32;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,12 +48,33 @@ pub struct InterfaceConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PeerConfig {
+    /// What people call the device. Used in the output and as its host name.
+    pub name: Option<String>,
     #[serde(deserialize_with = "deserialize_public_key")]
     pub public_key: PublicKey,
     pub allowed_ips: Vec<IpNet>,
     #[serde(default, deserialize_with = "deserialize_endpoint")]
     pub endpoint: Option<Endpoint>,
     pub keepalive_seconds: Option<NonZeroU16>,
+    pub preshared_key_file: Option<PathBuf>,
+    /// Read from `preshared_key_file` when the config is loaded.
+    #[serde(skip)]
+    pub preshared_key: Option<SharedKey>,
+}
+
+impl PeerConfig {
+    /// The device name, or the start of its public key.
+    pub fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| short_name(&self.public_key))
+    }
+
+    fn load_shared_key(&mut self, directory: &Path) -> Result<()> {
+        if let Some(file) = &mut self.preshared_key_file {
+            *file = directory.join(&file);
+            self.preshared_key = Some(keys::load_shared_key(file).context("cannot use preshared_key_file")?);
+        }
+        Ok(())
+    }
 }
 
 /// A device cannot be its own peer. This is usually the wrong public key pasted into the file.
@@ -83,12 +105,14 @@ fn default_mtu() -> u16 {
 }
 
 impl Config {
-    /// Reads and validates a file. A relative key path is resolved against the file's directory.
+    /// Reads and validates a file. Relative key paths are resolved against the file's directory.
     pub fn load(path: &Path) -> Result<Self> {
         let text = read_limited(path).with_context(|| format!("cannot read {}", path.display()))?;
         let mut config = Self::parse(&text).with_context(|| format!("invalid config {}", path.display()))?;
-        if let Some(directory) = path.parent() {
-            config.interface.private_key_file = directory.join(&config.interface.private_key_file);
+        let directory = path.parent().unwrap_or(Path::new(""));
+        config.interface.private_key_file = directory.join(&config.interface.private_key_file);
+        for peer in &mut config.peers {
+            peer.load_shared_key(directory).with_context(|| format!("peer {}", peer.label()))?;
         }
         Ok(config)
     }
@@ -118,6 +142,11 @@ impl Config {
             let repeated = self.peers[..position].iter().any(|earlier| earlier.public_key == peer.public_key);
             ensure!(!repeated, "peer {} is listed twice", short_name(&peer.public_key));
         }
+        let names: Vec<_> =
+            self.peers.iter().filter_map(|peer| peer.name.as_ref()).map(|name| name.to_lowercase()).collect();
+        for (position, name) in names.iter().enumerate() {
+            ensure!(!names[..position].contains(name), "device name {name:?} is used twice");
+        }
         let networks: Vec<IpNet> = self.allowed_networks().collect();
         for (position, network) in networks.iter().enumerate() {
             ensure!(!networks[..position].contains(network), "allowed IP {network} is listed twice");
@@ -131,6 +160,7 @@ impl Config {
             peer.allowed_ips.iter().all(|net| net.prefix() > 0),
             "routing all traffic (a /0 network) is not supported"
         );
+        peer.name.as_deref().map_or(Ok(()), validate_device_name)?;
         self.reject_own_addresses(peer)?;
         ensure!(
             peer.keepalive_seconds.is_none() || peer.endpoint.is_some(),
@@ -186,6 +216,19 @@ fn validate_interface_name(name: &str) -> Result<()> {
     ensure!(
         valid_length && valid_start && valid_characters,
         "interface name must start with a letter and have at most {MAX_INTERFACE_NAME_LENGTH} letters, digits, - or _"
+    );
+    Ok(())
+}
+
+/// The name also has to work as a host name, and must not carry control characters to a terminal.
+pub fn validate_device_name(name: &str) -> Result<()> {
+    let is_valid = (1..=MAX_DEVICE_NAME_LENGTH).contains(&name.len())
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    ensure!(
+        is_valid,
+        "a device name must have 1 to {MAX_DEVICE_NAME_LENGTH} letters, digits or - and must not start or end with -"
     );
     Ok(())
 }

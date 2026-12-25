@@ -120,7 +120,7 @@ fn version_is_printed() {
 #[test]
 fn every_command_shows_help_and_refuses_unknown_options() {
     let directory = tempfile::tempdir().unwrap();
-    for command in ["genkey", "pubkey", "init", "check", "run", "status"] {
+    for command in ["genkey", "pubkey", "genpsk", "init", "check", "run", "status"] {
         for option in ["--help", "-h"] {
             let output = culvert_vpn(&[command, option], directory.path());
             assert!(output.status.success(), "{command} {option}");
