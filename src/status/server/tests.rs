@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use super::*;
 use crate::status::client::{is_running, read_all};
@@ -57,12 +58,23 @@ fn answer_reaches_the_client() {
     assert_eq!(tunnels[0].addresses, ["10.7.0.1/24"]);
 }
 
+/// What a killed tunnel leaves behind.
+fn leave_abandoned_socket(path: &Path) {
+    drop(UnixListener::bind(path).unwrap());
+    // A program that another test starts right now holds a copy of the listener for a moment.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !is_abandoned(path) {
+        assert!(Instant::now() < deadline, "the closed socket still answers");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn abandoned_sockets_are_ignored_and_cleaned_up() {
     let (_parent, directory) = directory();
     prepare_directory(&directory).unwrap();
     let abandoned = directory.join("vpn9.1.sock");
-    drop(UnixListener::bind(&abandoned).unwrap());
+    leave_abandoned_socket(&abandoned);
     assert_eq!(read_all(&directory).unwrap(), []);
     let unrelated = directory.join("notes.txt");
     fs::write(&unrelated, "keep").unwrap();
@@ -115,7 +127,6 @@ fn stopped_and_killed_tunnels_are_not_running() {
     let path = server.path.clone();
     drop(server);
     assert!(!is_running(&directory, &tunnel));
-    // What a killed tunnel leaves behind.
-    drop(UnixListener::bind(&path).unwrap());
+    leave_abandoned_socket(&path);
     assert!(path.exists() && !is_running(&directory, &tunnel));
 }
