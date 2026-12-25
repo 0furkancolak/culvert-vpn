@@ -2,6 +2,9 @@
 name = "culvert-vpn"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/0furkancolak/culvert-vpn"
+readme = "README.md"
 publish = false
 description = "A small encrypted tunnel between two devices"
 
