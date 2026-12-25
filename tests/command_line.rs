@@ -206,3 +206,63 @@ fn added_device_fits_after_the_shown_lines_are_pasted() {
         assert!(vpn(&["check", config]).status.success(), "{config}");
     }
 }
+
+#[test]
+fn wireguard_config_goes_in_and_out_without_showing_keys() {
+    let directory = tempfile::tempdir().unwrap();
+    let vpn = |arguments: &[&str]| culvert_vpn(arguments, directory.path());
+    assert!(vpn(&["init", "home", "192.0.2.1:7000"]).status.success());
+    assert!(vpn(&["genpsk", "home/second/shared.key"]).status.success());
+    let config_file = directory.path().join("home/second/culvert.toml");
+    let config = fs::read_to_string(&config_file).unwrap() + "preshared_key_file = \"shared.key\"\n";
+    fs::write(&config_file, config).unwrap();
+    let secrets = ["private.key", "shared.key"]
+        .map(|file| fs::read_to_string(directory.path().join("home/second").join(file)).unwrap());
+    let shows_secret = |output: &Output| {
+        let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        secrets.iter().any(|secret| shown.contains(secret.trim()))
+    };
+
+    let exported = vpn(&["export", "home/second/culvert.toml", "phone.conf"]);
+    assert!(exported.status.success() && !shows_secret(&exported), "{}", text(&exported.stderr));
+    let exported_file = directory.path().join("phone.conf");
+    assert_eq!(fs::metadata(&exported_file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(fs::read_to_string(&exported_file).unwrap().contains(secrets[1].trim()));
+    assert!(!vpn(&["export", "home/second/culvert.toml", "phone.conf"]).status.success(), "overwritten");
+
+    let picture = vpn(&["export", "home/second/culvert.toml", "phone.svg", "--qr"]);
+    assert!(picture.status.success() && !shows_secret(&picture), "{}", text(&picture.stderr));
+    let picture_file = directory.path().join("phone.svg");
+    assert_eq!(fs::metadata(&picture_file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(fs::read_to_string(&picture_file).unwrap().contains("<svg"));
+
+    let imported = vpn(&["import", "phone.conf", "copy"]);
+    assert!(imported.status.success() && !shows_secret(&imported), "{}", text(&imported.stderr));
+    let copied_key = fs::read_to_string(directory.path().join("copy/private.key")).unwrap();
+    assert_eq!(copied_key, secrets[0]);
+    assert!(vpn(&["check", "copy/culvert.toml"]).status.success());
+}
+
+#[test]
+fn hosts_lines_and_service_description_are_only_printed() {
+    let directory = tempfile::tempdir().unwrap();
+    let vpn = |arguments: &[&str]| culvert_vpn(arguments, directory.path());
+    assert!(vpn(&["init", "home", "192.0.2.1:7000", "--network", "10.81.0.0/24"]).status.success());
+    let hosts = vpn(&["hosts", "home/second/culvert.toml"]);
+    assert_eq!(text(&hosts.stdout), "10.81.0.1\tfirst\n");
+    let service = vpn(&["launchd", "home/first/culvert.toml"]);
+    let config_file = directory.path().canonicalize().unwrap().join("home/first/culvert.toml");
+    assert!(text(&service.stdout).contains(config_file.to_str().unwrap()), "{}", text(&service.stdout));
+}
+
+#[test]
+fn completion_script_works_in_bash() {
+    let directory = tempfile::tempdir().unwrap();
+    let script = culvert_vpn(&["completions", "bash"], directory.path());
+    let trial = format!(
+        "{}\nCOMP_WORDS=(culvert-vpn status --); COMP_CWORD=2; _culvert_vpn; echo \"${{COMPREPLY[*]}}\"",
+        text(&script.stdout)
+    );
+    let output = Command::new("bash").args(["-c", &trial]).output().unwrap();
+    assert!(text(&output.stdout).contains("--json"), "{}", text(&output.stderr));
+}

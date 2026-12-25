@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::cli::{Command, StatusFormat, USAGE};
+use crate::cli::{Command, StatusFormat, USAGE, completions};
 use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
 use crate::service::{join, load};
@@ -25,6 +25,13 @@ pub fn execute(command: Command) -> Result<()> {
         }
         Command::CheckConfig { config_file } => check_config(&config_file),
         Command::ShowStatus { interface, format } => show_status(interface.as_deref(), format),
+        Command::Import { source, folder } => devices::import(&source, &folder),
+        Command::Export { config_file, target, format } => devices::export(&config_file, &target, format),
+        Command::PrintHosts { config_file } => devices::print_hosts(&config_file),
+        Command::PrintLaunchdService { config_file, log_file } => {
+            devices::print_launchd_service(&config_file, &log_file)
+        }
+        Command::PrintCompletions { shell } => print_result(&completions::script(shell)),
         Command::RunPeer { config_file, log_file } => {
             control::run_in_foreground(&config_file, log_file.as_deref())
         }

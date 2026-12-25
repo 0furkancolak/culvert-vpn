@@ -33,6 +33,10 @@ impl IpNet {
         self.prefix
     }
 
+    pub fn is_single_host(&self) -> bool {
+        self.host_bits() == 0
+    }
+
     /// The same prefix with every host bit cleared.
     pub fn network(&self) -> Self {
         let address = match self.address {

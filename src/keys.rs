@@ -108,6 +108,10 @@ fn load_secret(path: &Path, kind: &str) -> Result<Zeroizing<[u8; KEY_LENGTH]>> {
     parse_secret(&text).with_context(|| format!("the {kind} file does not contain a valid key"))
 }
 
+pub fn parse_shared_key(text: &str) -> Result<SharedKey> {
+    parse_secret(text).map(SharedKey)
+}
+
 pub fn parse_secret(text: &str) -> Result<Zeroizing<[u8; KEY_LENGTH]>> {
     decode_key(text.trim()).map(Zeroizing::new)
 }

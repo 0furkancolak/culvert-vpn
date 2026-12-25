@@ -7,9 +7,11 @@ use crate::endpoint::Endpoint;
 use crate::ip_net::IpNet;
 
 mod arguments;
+pub mod completions;
 
 use arguments::OptionKind::{Flag, WithValue};
 use arguments::{Arguments, KnownOption};
+use completions::Shell;
 
 pub const USAGE: &str = "\
 Usage: culvert-vpn <command>
@@ -22,6 +24,10 @@ Set up:
                                      Create a config and key for one more device, and show what
                                      to add to the existing config. The folder names the device
   check <config.toml>                Check a config and its keys, open nothing
+  import <wireguard.conf> <new-folder>
+                                     Create a config from one for the WireGuard apps
+  export <config.toml> <new-file>    Write a config for the WireGuard apps, private key included
+      [--qr]                         As a QR code picture (SVG) for phones
   genkey <private-key-file>          Create a private key file, print its public key
   pubkey <private-key-file>          Print the public key of a private key file
   genpsk <preshared-key-file>        Create an extra shared key for one pair of devices
@@ -34,15 +40,27 @@ Run:
   reload [interface]                 Read the config again, unchanged peers stay connected
   status [interface] [--json]        Show the running tunnels (needs root)
 
+Print something to use elsewhere, changing nothing:
+  hosts <config.toml>                Lines for /etc/hosts with the names of the devices
+  launchd <config.toml>              A macOS service that starts with the system
+      [--log-file FILE]
+  completions <bash|zsh|fish>        Completion of commands and options
+
   --version                          Print the version
   --help                             Show this text";
 
+const DEFAULT_SERVICE_LOG: &str = "/var/log/culvert-vpn.log";
 const DEFAULT_DEVICE_COUNT: u32 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     CreateNetwork(NetworkRequest),
     AddDevice { config_file: PathBuf, folder: PathBuf, endpoint: Endpoint },
+    Import { source: PathBuf, folder: PathBuf },
+    Export { config_file: PathBuf, target: PathBuf, format: ExportFormat },
+    PrintHosts { config_file: PathBuf },
+    PrintLaunchdService { config_file: PathBuf, log_file: PathBuf },
+    PrintCompletions { shell: Shell },
     CheckConfig { config_file: PathBuf },
     RunPeer { config_file: PathBuf, log_file: Option<PathBuf> },
     RunInBackground { config_file: PathBuf, log_file: PathBuf },
@@ -70,6 +88,12 @@ pub struct NetworkRequest {
 pub enum Ipv6Choice {
     OnlyIfRequested,
     AddRandomNetwork,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportFormat {
+    Text,
+    QrPicture,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +137,15 @@ const COMMANDS: &[CommandSyntax] = &[
         parse: |given| Ok(Command::Reload { interface: optional_interface(&given)? }),
     },
     CommandSyntax { name: "status", options: &[("--json", Flag)], parse: parse_status },
+    CommandSyntax { name: "import", options: &[], parse: parse_import },
+    CommandSyntax { name: "export", options: &[("--qr", Flag)], parse: parse_export },
+    CommandSyntax {
+        name: "hosts",
+        options: &[],
+        parse: |given| Ok(Command::PrintHosts { config_file: only_file(&given)? }),
+    },
+    CommandSyntax { name: "launchd", options: &[("--log-file", WithValue)], parse: parse_launchd },
+    CommandSyntax { name: "completions", options: &[], parse: parse_completions },
     CommandSyntax {
         name: "genkey",
         options: &[],
@@ -176,6 +209,31 @@ fn parse_add_device(given: Arguments) -> Result<Command> {
         folder: folder.into(),
         endpoint: parse_endpoint(endpoint)?,
     })
+}
+
+fn parse_import(given: Arguments) -> Result<Command> {
+    match &given.operands[..] {
+        [source, folder] => Ok(Command::Import { source: source.into(), folder: folder.into() }),
+        _ => bail!("expected a WireGuard config and a new folder"),
+    }
+}
+
+fn parse_export(given: Arguments) -> Result<Command> {
+    let [config_file, target] = &given.operands[..] else { bail!("expected a config and a new file") };
+    let format = if given.has("--qr") { ExportFormat::QrPicture } else { ExportFormat::Text };
+    Ok(Command::Export { config_file: config_file.into(), target: target.into(), format })
+}
+
+fn parse_launchd(given: Arguments) -> Result<Command> {
+    let log_file = given.value("--log-file")?.unwrap_or(OsStr::new(DEFAULT_SERVICE_LOG)).into();
+    Ok(Command::PrintLaunchdService { config_file: only_file(&given)?, log_file })
+}
+
+fn parse_completions(given: Arguments) -> Result<Command> {
+    match &given.operands[..] {
+        [shell] => Ok(Command::PrintCompletions { shell: parse_text(shell)? }),
+        _ => bail!("expected bash, zsh or fish"),
+    }
 }
 
 fn parse_run(given: Arguments) -> Result<Command> {
