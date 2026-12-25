@@ -3,7 +3,8 @@
 use std::io::{self, IoSlice, IoSliceMut};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Error, Result};
+use nix::errno::Errno;
 use nix::fcntl::{FcntlArg, FdFlag, OFlag, fcntl};
 use nix::libc;
 use nix::sys::socket::{
@@ -30,7 +31,7 @@ pub struct SystemTun {
 impl SystemTun {
     pub fn create(config: &Config) -> Result<Self> {
         let unit = config.interface.name.as_deref().map_or(Ok(ANY_UNIT), unit_from_name)?;
-        let device = Self::open(unit).context("cannot create a utun interface (root is needed)")?;
+        let device = Self::open(unit).map_err(explain_open_error)?;
         setup::run_all(&setup::macos_commands(&device.name, config))?;
         // An early return drops the device, which removes the interface and its routes.
         let networks: Vec<_> = config.allowed_networks().collect();
@@ -74,6 +75,15 @@ fn unit_from_name(name: &str) -> Result<u32> {
         .context("on macOS the interface name must be utun followed by a number, or left out")
 }
 
+fn explain_open_error(error: Error) -> Error {
+    let explanation = match error.downcast_ref() {
+        Some(Errno::EPERM) => "cannot create a utun interface (root is needed)",
+        Some(Errno::EBUSY) => "cannot create a utun interface (another program already uses this name)",
+        _ => "cannot create a utun interface",
+    };
+    error.context(explanation)
+}
+
 fn family_header(packet: &[u8]) -> [u8; FAMILY_HEADER_LENGTH] {
     let is_ipv6 = packet.first().is_some_and(|byte| byte >> 4 == IPV6_VERSION);
     let family = if is_ipv6 { libc::AF_INET6 } else { libc::AF_INET };
@@ -98,3 +108,7 @@ impl TunDevice for SystemTun {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "macos/tests.rs"]
+mod tests;
