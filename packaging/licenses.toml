@@ -1,0 +1,9 @@
+# Read by packaging/licenses.py.
+
+# Copyright holders of crates that come without a licence file. The first entry that fits counts.
+# "source" says where the name was found.
+
+[[holder]]
+crates = ["boringtun *"]
+notice = "Copyright (c) 2019 Cloudflare, Inc. All rights reserved."
+source = "https://github.com/cloudflare/boringtun LICENSE.md"
