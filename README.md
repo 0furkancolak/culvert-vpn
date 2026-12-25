@@ -38,6 +38,8 @@ tar -xzf culvert-vpn-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 sudo install culvert-vpn-0.1.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
 
+macOS'ta `.zip` paketi Finder ile veya `unzip` ile açılabilir. `/usr/local/bin` klasörü yeni bir Mac'te bulunmayabilir, `sudo mkdir -p /usr/local/bin` ile oluşturulabilir.
+
 macOS, Apple tarafından onaylanmamış paketi ilk açılışta engelleyebilir. İzin, Sistem Ayarları içinde Gizlilik ve Güvenlik bölümünden verilebilir.
 
 **Kaynaktan:** Güncel kararlı Rust gerekir.
@@ -180,7 +182,7 @@ Bu komutlar yalnızca ekrana yazar, sistemde bir şey değiştirmez:
 
 - `hosts ayar.toml`: cihaz adları için `/etc/hosts` satırları.
 - `launchd ayar.toml`: macOS'ta açılışta başlayan servis tanımı. Kurulum komutları çıktının başında yazar.
-- `completions bash|zsh|fish`: kabuk tamamlama. Örnek: `source <(culvert-vpn completions bash)`
+- `completions bash|zsh|fish`: kabuk tamamlama. bash için `eval "$(culvert-vpn completions bash)"`, zsh için `compinit` çağrısından sonra `source <(culvert-vpn completions zsh)` kullanılabilir. macOS ile gelen bash 3.2, bash örneği `source <(...)` biçiminde yazılırsa tamamlamayı yüklemez.
 
 ### Elle kurulum
 
@@ -310,9 +312,10 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 
 **Denenmedi:**
 
-- macOS üzerinde hiç çalıştırılmadı. `utun`, `ifconfig` ve `route` kısmı yazıldı. Rotanın gerçekten tünele gittiğini denetleyen kısım da Mac'ten alınmış çıktıyla değil, Apple'ın `route` kaynak koduna göre elle yazılmış örnekle sınandı. Linux'tan Apple Silicon hedefi için yalnızca tip denetiminden (`cargo clippy --target aarch64-apple-darwin`) geçti, bağlama adımı yapılmadı.
+- **macOS'ta gerçek tünel arayüzü (`utun`) hiç açılmadı.** Arayüze adres veren ve rota ekleyip silen `ifconfig` ve `route` komutları da root istediği için çalıştırılmadı. Yani tünelin macOS'ta trafik taşıdığı bilinmiyor.
+- macOS 27.3 (Apple M4) üzerinde root istemeyen kısım denendi: testler (yerel UDP üzerinden el sıkışma ve paket yolu dahil), anahtar ve ayar komutları, root olmadan başlatınca çıkan hata, `doctor` (çalışan tünel olmadan) ve kabuk tamamlama. Rotaları okuyan kısım bu Mac'in kendi rotalarıyla çalıştırıldı. `utun` paket biçimi yalnızca soket çiftiyle sınandı. `run`, `down`, `reload`, `ping` ve arka planda çalışma, gerçek arayüz istediği için denenmedi.
 - Gerçek iki cihaz arasında, NAT arkasında ve internet üzerinden denenmedi. Gerçek TUN denemeleri tek bir Linux makinesindeki ağ ad alanları arasında yapıldı.
-- `launchd` çıktısı macOS'ta kurulup denenmedi, yalnızca geçerli bir plist olduğu denetlendi. macOS'un `netstat` ve `ping` çıktısına dayanan rota nöbeti ile MTU ölçümü de Mac'te denenmedi.
+- `launchd` çıktısı macOS'ta kurulup denenmedi, yalnızca geçerli bir plist olduğu `plutil` ile denetlendi. MTU ölçümü Mac'te yalnızca 1500 baytlık yolu olan IPv4 adresleriyle denendi, macOS'ta IPv6 için ölçüm yapılmaz.
 - QR kod bir telefonla değil `zbarimg` ile okundu.
 - Bilgisayarın gerçekten uykuya geçip uyanması denenmedi. Uyku, testlerde sahte saatle ve gerçek arayüzde süreci duraklatıp (`SIGSTOP`) sürdürerek denendi.
 - Alan adı gerçek bir DNS sunucusuyla denenmedi. Sistem çözücüsü `/etc/hosts` dosyasındaki adla, adres değişikliği testlerde sahte çözücüyle denendi.

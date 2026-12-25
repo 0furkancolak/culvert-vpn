@@ -11,4 +11,4 @@ First version.
 - `import` and `export` of WireGuard configs, with a QR code picture for phones.
 - `hosts`, `launchd` and `completions` print text for use elsewhere.
 - Host names as endpoints, preshared keys, IPv6 inside the tunnel, and a warning about routes that bypass the tunnel.
-- Never run on macOS so far, see the limits in the README.
+- The real tunnel interface was never opened on macOS so far, see the limits in the README.

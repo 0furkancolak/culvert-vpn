@@ -32,6 +32,8 @@ tar -xzf culvert-vpn-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 sudo install culvert-vpn-0.1.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
 
+On macOS, open the `.zip` with Finder or `unzip`. A new Mac may not have `/usr/local/bin`, `sudo mkdir -p /usr/local/bin` creates it.
+
 macOS may block a package that Apple has not checked. You can allow it in System Settings under Privacy & Security.
 
 **From source,** with a current stable Rust:
@@ -74,7 +76,7 @@ The exported file and the QR code contain the private key. They are written to a
 
 ## Limits
 
-- **Never run on macOS.** The macOS code was only type-checked from Linux.
+- **The real tunnel interface (`utun`) was never opened on macOS**, so it is not known whether the tunnel carries traffic there. Only what needs no root was tried, on macOS 27.3, Apple M4: the tests (with the handshake and packets over local UDP), the key and config commands, the error without root, `doctor` without a running tunnel, reading the routes, and shell completion.
 - Not tried between two real devices, behind NAT or over the internet. The tests with real interfaces ran between network namespaces on one Linux machine. IPv6 inside the tunnel was tried by hand in a Linux virtual machine.
 - No NAT hole punching and no relay: at least one device must be reachable from the others. Further devices talk to each other through the first one, which must forward packets.
 - Sending all traffic through the tunnel (`0.0.0.0/0`) is not supported.
