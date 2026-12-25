@@ -420,3 +420,47 @@ fn doctor_and_ping_explain_a_broken_and_a_working_tunnel() {
     client.stop_with("-INT");
     server.stop_with("-TERM");
 }
+
+#[test]
+#[ignore = "needs root, /dev/net/tun, ip and ping"]
+fn three_devices_reach_each_other_through_the_first_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut hub = Site::new("star-hub", directory.path());
+    let mut second = Site::new("star-second", directory.path());
+    let mut added = Site::new("star-added", directory.path());
+    connect_with_cable(&hub, &second);
+    // The third device is on another cable, so nothing but the tunnel leads to the second one.
+    let cable = ["link", "add", "far", "netns", &hub.namespace, "type", "veth", "peer", "name", "far"];
+    succeed(Command::new("ip").args(cable).args(["netns", &added.namespace]));
+    for (site, address) in [(&hub, "198.51.100.1/24"), (&added, "198.51.100.3/24")] {
+        succeed(&mut site.command("ip", &["address", "add", address, "dev", "far"]));
+        succeed(&mut site.command("ip", &["link", "set", "far", "up"]));
+    }
+    succeed(&mut hub.command("sh", &["-c", "echo 1 > /proc/sys/net/ipv4/ip_forward"]));
+    succeed(&mut hub.command(PROGRAM, &["init", "vpn", "192.0.2.1:7000", "--network", "10.88.0.0/24"]));
+    let config_of = |site: &Site, folder: &str| {
+        let folder = directory.path().join("star-hub").join(folder);
+        fs::copy(folder.join("private.key"), site.directory.join("private.key")).unwrap();
+        fs::read_to_string(folder.join("culvert.toml")).unwrap()
+    };
+    let hub_config = config_of(&hub, "vpn/first");
+    let output = succeed(
+        &mut hub.command(PROGRAM, &["add-device", "vpn/first/culvert.toml", "phone", "198.51.100.1:7000"]),
+    );
+    let block = &output[output.find("[[peer]]").unwrap()..];
+
+    hub.start(&hub_config);
+    second.start(&config_of(&second, "vpn/second"));
+    second.wait_for_log("connected");
+    fs::write(hub.directory.join("peer.toml"), format!("{hub_config}\n{block}")).unwrap();
+    hub.signal("-HUP");
+    hub.wait_for_log("reloaded");
+    added.start(&config_of(&added, "phone"));
+    added.wait_for_log("connected");
+    assert!(added.ping(&["10.88.0.1"]), "{}", added.log());
+    assert!(added.ping(&["10.88.0.2"]), "{}", hub.log());
+    assert!(second.ping(&["10.88.0.3"]), "{}", hub.log());
+    for site in [&mut added, &mut second, &mut hub] {
+        site.stop_with("-TERM");
+    }
+}

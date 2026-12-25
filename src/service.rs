@@ -18,6 +18,7 @@ use crate::tun::SystemTun;
 use crate::tunnel::{Environment, Tunnel};
 use crate::{keys, log, status};
 
+mod buffers;
 mod memory;
 mod route_watch;
 
@@ -42,6 +43,7 @@ pub fn run(config_file: &Path) -> Result<()> {
 
     let socket = UdpSocket::bind(config.interface.listen)
         .with_context(|| format!("cannot listen on {}", config.interface.listen))?;
+    buffers::enlarge_receive_buffer(&socket);
     let listening_on = socket.local_addr()?;
     let device = SystemTun::create(&config)?;
     let interface = device.name().to_owned();
