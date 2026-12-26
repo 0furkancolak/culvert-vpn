@@ -1,5 +1,5 @@
 use super::*;
-use crate::tunnel::resolver::system_lookup;
+use crate::resolver::system_lookup;
 
 const LONG_ENOUGH: Duration = Duration::from_secs(16);
 
