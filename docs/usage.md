@@ -14,15 +14,13 @@ Installation with Homebrew, Scoop or an installer is described in the [README](.
 
 Linux needs the `ip` command. On macOS, `ifconfig` and `route` come with the system.
 
-**From an archive:** published versions are on the [Releases](https://github.com/0furkancolak/culvert-vpn/releases) page. The Linux package (x86_64) is a `.tar.gz`, the packages for macOS (Apple Silicon and Intel) and Windows (x86_64) are `.zip` files. The download can be compared with the `SHA256SUMS` file next to it:
+**From an archive:** for Linux (x86_64) the [Releases](https://github.com/0furkancolak/culvert-vpn/releases) page also has a `.tar.gz`. The download can be compared with the `SHA256SUMS` file next to it:
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS    # on macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf culvert-vpn-*-x86_64-unknown-linux-gnu.tar.gz
 sudo install culvert-vpn-*-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
-
-On macOS, Finder or `unzip` opens the `.zip` package. A new Mac may not have the folder `/usr/local/bin`, `sudo mkdir -p /usr/local/bin` creates it.
 
 The Mac package is signed and approved by Apple. The Windows package is not signed, so Windows may warn when a copy downloaded by hand is opened.
 
@@ -34,6 +32,8 @@ cd culvert-vpn
 cargo build --release
 sudo install target/release/culvert-vpn /usr/local/bin/
 ```
+
+A new Mac may not have the folder `/usr/local/bin`, `sudo mkdir -p /usr/local/bin` creates it.
 
 ## Running
 

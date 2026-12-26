@@ -57,10 +57,9 @@ scoop install culvert-vpn
 
 | System | File |
 | --- | --- |
-| Windows (x86_64) | `-setup.exe` or `.zip` |
+| Windows (x86_64) | `-setup.exe` |
 | Debian and Ubuntu (x86_64) | `.deb` |
 | Other Linux systems (x86_64, glibc 2.35 or newer) | `.tar.gz` |
-| macOS (Apple Silicon and Intel) | `.zip` |
 
 The Mac package is signed and approved by Apple. The Windows files are not signed, so Windows warns when you open a copy that you downloaded by hand. `SHA256SUMS` on the same page lets you check a download.
 

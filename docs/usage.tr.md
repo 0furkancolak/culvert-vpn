@@ -14,15 +14,13 @@ Homebrew, Scoop ve kurulum dosyalarıyla kurulum [README](../README.tr.md#kurulu
 
 Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` sistemle gelir.
 
-**Paketten:** Yayımlanan sürümler [Releases](https://github.com/0furkancolak/culvert-vpn/releases) sayfasında yer alır. Linux (x86_64) paketi `.tar.gz`, macOS (Apple Silicon ve Intel) ve Windows (x86_64) paketleri `.zip` biçimindedir. İndirilen dosya yanındaki `SHA256SUMS` ile karşılaştırılabilir:
+**Arşivden:** Linux (x86_64) için [Releases](https://github.com/0furkancolak/culvert-vpn/releases) sayfasında `.tar.gz` de vardır. İndirilen dosya yanındaki `SHA256SUMS` ile karşılaştırılabilir:
 
 ```sh
-sha256sum --check --ignore-missing SHA256SUMS    # macOS'ta: shasum -a 256 --check --ignore-missing SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf culvert-vpn-*-x86_64-unknown-linux-gnu.tar.gz
 sudo install culvert-vpn-*-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
-
-macOS'ta `.zip` paketi Finder ile veya `unzip` ile açılabilir. `/usr/local/bin` klasörü yeni bir Mac'te bulunmayabilir, `sudo mkdir -p /usr/local/bin` ile oluşturulabilir.
 
 Mac paketi imzalı ve Apple onaylıdır. Windows paketi imzasızdır, elle indirilirse Windows ilk açılışta uyarabilir.
 
@@ -34,6 +32,8 @@ cd culvert-vpn
 cargo build --release
 sudo install target/release/culvert-vpn /usr/local/bin/
 ```
+
+`/usr/local/bin` klasörü yeni bir Mac'te bulunmayabilir, `sudo mkdir -p /usr/local/bin` ile oluşturulabilir.
 
 ## Çalıştırma
 

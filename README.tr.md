@@ -57,10 +57,9 @@ scoop install culvert-vpn
 
 | Sistem | Dosya |
 | --- | --- |
-| Windows (x86_64) | `-setup.exe` veya `.zip` |
+| Windows (x86_64) | `-setup.exe` |
 | Debian ve Ubuntu (x86_64) | `.deb` |
 | Diğer Linux sistemleri (x86_64, glibc 2.35 veya yenisi) | `.tar.gz` |
-| macOS (Apple Silicon ve Intel) | `.zip` |
 
 Mac paketi imzalı ve Apple onaylıdır. Windows dosyaları imzasızdır, elle indirilen dosya açılırken Windows uyarır. İndirilen dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
 
