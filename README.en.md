@@ -35,6 +35,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install culvert-vpn
 ```
 
+Installers are on [the page of the latest release](https://github.com/0furkancolak/culvert-vpn/releases/latest): `-setup.exe` for Windows, `.deb` for Debian and Ubuntu. The Windows file is not signed, so Windows warns when it is opened.
+
 > **A tunnel cannot be opened on Windows yet.** Creating keys and configs, checking them, and converting to and from WireGuard configs with QR codes work. `run`, `down`, `reload`, `status` and `ping` say so and fail. The configs can be used on a Linux or macOS device, or in the WireGuard app after `export`.
 
 Linux needs the `ip` command. macOS has everything it needs.
@@ -43,8 +45,8 @@ Linux needs the `ip` command. macOS has everything it needs.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS    # on macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
-tar -xzf culvert-vpn-0.1.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install culvert-vpn-0.1.1-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
+tar -xzf culvert-vpn-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install culvert-vpn-0.2.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
 
 On macOS, open the `.zip` with Finder or `unzip`. A new Mac may not have `/usr/local/bin`, `sudo mkdir -p /usr/local/bin` creates it.
@@ -107,6 +109,6 @@ The [Turkish README](README.md) has the settings, the measurements and the compl
 
 ## License
 
-[MIT](LICENSE). The licenses of the libraries are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Report security problems as described in [SECURITY.md](SECURITY.md).
+[Apache-2.0](LICENSE). The licenses of the libraries are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Report security problems as described in [SECURITY.md](SECURITY.md).
 
 WireGuard is a registered trademark of Jason A. Donenfeld. This project is not affiliated with WireGuard, Tailscale or Cloudflare.

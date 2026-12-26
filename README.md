@@ -41,6 +41,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install culvert-vpn
 ```
 
+Kurulum dosyaları [son sürümün sayfasında](https://github.com/0furkancolak/culvert-vpn/releases/latest): Windows için `-setup.exe`, Debian ve Ubuntu için `.deb`. Windows dosyası imzasız olduğu için ilk açılışta uyarı çıkar.
+
 > **Windows'ta tünel henüz açılamaz.** Anahtar ve ayar üretimi, ayar denetimi, WireGuard biçimine çevirme ve QR kod çalışır. `run`, `down`, `reload`, `status` ve `ping` bunu söyleyip hata verir. Üretilen ayar bir Linux veya macOS cihazda ya da `export` ile WireGuard uygulamasında kullanılabilir.
 
 Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` sistemle gelir.
@@ -49,8 +51,8 @@ Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` sistemle gelir.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS    # macOS'ta: shasum -a 256 --check --ignore-missing SHA256SUMS
-tar -xzf culvert-vpn-0.1.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install culvert-vpn-0.1.1-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
+tar -xzf culvert-vpn-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install culvert-vpn-0.2.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
 
 macOS'ta `.zip` paketi Finder ile veya `unzip` ile açılabilir. `/usr/local/bin` klasörü yeni bir Mac'te bulunmayabilir, `sudo mkdir -p /usr/local/bin` ile oluşturulabilir.
@@ -359,6 +361,6 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 
 ## Lisans
 
-[MIT](LICENSE). Kullanılan kütüphanelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Güvenlik açıkları [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirilebilir. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+[Apache-2.0](LICENSE). Kullanılan kütüphanelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Güvenlik açıkları [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirilebilir. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
 
 WireGuard, Jason A. Donenfeld'in tescilli markasıdır. Bu proje WireGuard, Tailscale veya Cloudflare ile bağlantılı değildir.
