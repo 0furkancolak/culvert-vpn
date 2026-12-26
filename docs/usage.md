@@ -301,7 +301,7 @@ The second command opens network namespaces, pings over real interfaces, changes
 - **The real tunnel interface (`utun`) was never opened on macOS.** The commands `ifconfig` and `route`, which give the interface its address and add and delete routes, were not run either because they need root. So it is not known whether the tunnel carries traffic on macOS.
 - On macOS 27.3 (Apple M4) the part that needs no root was tried: the tests (with the handshake and the packet path over local UDP), the key and config commands, the error when started without root, `doctor` (without a running tunnel) and shell completion. The part that reads routes was run with the routes of this Mac. The packet format of `utun` was tested only with a pair of sockets. `run`, `down`, `reload`, `ping` and running in the background need a real interface and were not tried.
 - It was not tried between two real devices, behind NAT or over the internet. The trials with a real TUN interface ran between network namespaces on one Linux machine.
-- The Intel half of the Mac package was tried with Rosetta, not on a real Intel Mac.
+- The Intel half of the Mac package was only started with Rosetta, never used on a real Intel Mac.
 - The output of `launchd` was not installed on macOS. Only `plutil` confirmed that it is a valid plist. On a Mac, measuring the MTU was tried only with IPv4 addresses on a path of 1500 bytes, and it is not measured for IPv6 on macOS.
 - On Windows the tests run on a Windows Server 2022 machine of GitHub, and nobody has used the program by hand. Measuring the MTU and shell completion were not tried there, and the MTU is not measured for IPv6.
 - The QR code was read with `zbarimg`, not with a phone.

@@ -301,7 +301,7 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 - **macOS'ta gerçek tünel arayüzü (`utun`) hiç açılmadı.** Arayüze adres veren ve rota ekleyip silen `ifconfig` ve `route` komutları da root istediği için çalıştırılmadı. Yani tünelin macOS'ta trafik taşıdığı bilinmiyor.
 - macOS 27.3 (Apple M4) üzerinde root istemeyen kısım denendi: testler (yerel UDP üzerinden el sıkışma ve paket yolu dahil), anahtar ve ayar komutları, root olmadan başlatınca çıkan hata, `doctor` (çalışan tünel olmadan) ve kabuk tamamlama. Rotaları okuyan kısım bu Mac'in kendi rotalarıyla çalıştırıldı. `utun` paket biçimi yalnızca soket çiftiyle sınandı. `run`, `down`, `reload`, `ping` ve arka planda çalışma, gerçek arayüz istediği için denenmedi.
 - Gerçek iki cihaz arasında, NAT arkasında ve internet üzerinden denenmedi. Gerçek TUN denemeleri tek bir Linux makinesindeki ağ ad alanları arasında yapıldı.
-- Mac paketinin Intel tarafı Rosetta ile denendi, gerçek bir Intel Mac'te denenmedi.
+- Mac paketinin Intel bölümü yalnızca Rosetta ile açılıp sürümüne bakılarak denendi, gerçek bir Intel Mac'te kullanılmadı.
 - `launchd` çıktısı macOS'ta kurulup denenmedi, yalnızca geçerli bir plist olduğu `plutil` ile denetlendi. MTU ölçümü Mac'te yalnızca 1500 baytlık yolu olan IPv4 adresleriyle denendi, macOS'ta IPv6 için ölçüm yapılmaz.
 - Windows'ta testler GitHub'ın Windows Server 2022 makinesinde koşar, program elle kullanılmadı. MTU ölçümü ve kabuk tamamlama orada denenmedi, IPv6 için MTU ölçülmez.
 - QR kod bir telefonla değil `zbarimg` ile okundu.
