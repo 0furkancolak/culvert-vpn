@@ -1,4 +1,4 @@
-//! The output of the system's own tools. Both formats are parsed and tested on every platform.
+//! The output of the system's own tools. All formats are parsed and tested on every platform.
 
 use super::Route;
 use crate::ip_net::IpNet;
@@ -19,6 +19,31 @@ pub const FAMILIES: [Family; 2] = [
     Family { command: ["netstat", "-rn", "-f", "inet"], parse: macos },
     Family { command: ["netstat", "-rn", "-f", "inet6"], parse: macos },
 ];
+
+/// Interface 1 is the loopback interface on every Windows. The columns are chosen here, because the
+/// ordinary output is translated and cut to the width of the window.
+#[cfg(windows)]
+pub const FAMILIES: [Family; 1] = [Family {
+    command: [
+        "powershell.exe",
+        "-NoProfile",
+        "-Command",
+        "Get-NetRoute | Where-Object InterfaceIndex -ne 1 | \
+         ForEach-Object { $_.DestinationPrefix + ' ' + $_.InterfaceAlias }",
+    ],
+    parse: windows,
+}];
+
+/// Lines such as `10.7.0.0/24 Ethernet 2`.
+#[cfg(any(windows, test))]
+pub fn windows(output: &str) -> Vec<Route> {
+    let parse_line = |line: &str| {
+        let (network, interface) = line.trim().split_once(' ')?;
+        let network: IpNet = network.parse().ok()?;
+        Some(Route { network: network.network(), interface: interface.to_owned() })
+    };
+    output.lines().filter_map(parse_line).collect()
+}
 
 /// Lines such as `10.7.0.0/24 via 192.0.2.1 dev eth0 proto static`.
 #[cfg(any(target_os = "linux", test))]

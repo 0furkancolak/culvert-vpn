@@ -11,25 +11,22 @@ use boringtun::x25519::{PublicKey, StaticSecret};
 
 use crate::clock::{Clock, system_clock};
 use crate::config::{PeerConfig, reject_own_key};
+use crate::drops::{DropReason, Drops};
 use crate::endpoint::check_address;
+use crate::resolver::{Lookup, system_lookup};
 use crate::routing::{AllowedIps, PeerId};
 use crate::status::TrafficStatus;
 use crate::status::server::StatusServer;
 use crate::tun::TunDevice;
 use crate::{keys, log};
 
-mod drops;
 mod gate;
 mod peer;
-pub mod resolver;
 mod wait;
 mod wake;
 
-pub use drops::DropReason;
-use drops::Drops;
 use gate::{Gate, MAX_PEER_INDEX};
 use peer::{AddressChange, Opened, Peer};
-use resolver::{Lookup, system_lookup};
 use wait::wait_until_readable;
 use wake::WakeDetector;
 

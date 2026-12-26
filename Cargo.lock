@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "culvert-vpn"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -252,6 +252,7 @@ dependencies = [
  "signal-hook 0.4.6",
  "tempfile",
  "toml",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

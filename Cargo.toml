@@ -1,6 +1,6 @@
 [package]
 name = "culvert-vpn"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/0furkancolak/culvert-vpn"
@@ -14,15 +14,20 @@ categories = ["command-line-utilities", "network-programming"]
 anyhow = "1"
 base64 = "0.22"
 boringtun = "0.7.1"
-nix = { version = "0.31", default-features = false, features = ["fs", "ioctl", "net", "poll", "process", "signal", "socket", "time", "uio", "user"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-signal-hook = { version = "0.4", default-features = false }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 zeroize = "1"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", default-features = false, features = ["fs", "ioctl", "net", "poll", "process", "signal", "socket", "time", "uio", "user"] }
+signal-hook = { version = "0.4", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile = "3"

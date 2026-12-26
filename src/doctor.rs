@@ -11,10 +11,10 @@ use boringtun::x25519::PublicKey;
 use crate::config::{Config, PeerConfig};
 use crate::endpoint::Endpoint;
 use crate::ip_net::IpNet;
+use crate::resolver::system_lookup;
 use crate::status::TunnelStatus;
 use crate::status::client::read_all;
-use crate::tunnel::resolver::system_lookup;
-use crate::{keys, routes, service, status};
+use crate::{config, keys, routes, status};
 
 mod diagnosis;
 mod mtu;
@@ -67,7 +67,7 @@ impl fmt::Display for Finding {
 /// Runs all checks and hands over each finding as soon as it is known.
 pub fn examine(config_file: &Path, mut report: impl FnMut(Finding)) {
     report(check_clock(SystemTime::now()));
-    let (config, private_key) = match service::load(config_file) {
+    let (config, private_key) = match config::load(config_file) {
         Ok(loaded) => loaded,
         Err(error) => return report(Finding::problem(format!("{error:#}"))),
     };
@@ -106,6 +106,10 @@ fn find_tunnel(own_key: &PublicKey, report: &mut impl FnMut(Finding)) -> Option<
                 }
             });
             tunnel
+        }
+        Err(error) if cfg!(windows) => {
+            report(Finding::problem(error.to_string()));
+            None
         }
         Err(error) => {
             report(Finding::note(format!("cannot see whether the tunnel runs: {error:#}")));
@@ -207,9 +211,14 @@ fn find_address(
 /// A closed port often answers with an error, an open one never answers a stranger.
 fn check_reachability(label: &str, address: SocketAddr) -> Finding {
     match send_probe(address) {
-        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => Finding::problem(format!(
-            "{label}: nothing listens on {address}, start culvert-vpn there or correct the port"
-        )),
+        // Windows calls the same answer a reset.
+        Err(error)
+            if matches!(error.kind(), io::ErrorKind::ConnectionRefused | io::ErrorKind::ConnectionReset) =>
+        {
+            Finding::problem(format!(
+                "{label}: nothing listens on {address}, start culvert-vpn there or correct the port"
+            ))
+        }
         Err(error) => Finding::problem(format!("{label}: cannot send to {address}: {error}")),
         Ok(()) => Finding::fine(format!(
             "{label}: packets can be sent to {address} (a firewall on the way would stay unnoticed)"

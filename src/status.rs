@@ -8,7 +8,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(unix, path = "status/client/unix.rs")]
+#[cfg_attr(windows, path = "status/client/windows.rs")]
 pub mod client;
+#[cfg(unix)]
 pub mod server;
 pub mod text;
 pub mod watch;

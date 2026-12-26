@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use crate::support::*;
 use boringtun::x25519::StaticSecret;
 use culvert_vpn::keys;
+use culvert_vpn::resolver::LookupResult;
 use culvert_vpn::tunnel::Environment;
-use culvert_vpn::tunnel::resolver::LookupResult;
 
 const ALICE_IP: [u8; 4] = [10, 7, 0, 1];
 const BOB_IP: [u8; 4] = [10, 7, 0, 2];

@@ -1,4 +1,5 @@
 //! Whole tunnels over loopback UDP, without root.
+#![cfg(unix)]
 
 mod host_names;
 mod reload;

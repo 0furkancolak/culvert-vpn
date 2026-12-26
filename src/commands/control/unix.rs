@@ -14,7 +14,7 @@ use nix::unistd::{Pid, setsid};
 use super::print_result;
 use crate::status::client::{is_running, read_all};
 use crate::status::{TunnelStatus, default_directory};
-use crate::{log, service};
+use crate::{config, log, service};
 
 const START_PATIENCE: Duration = Duration::from_secs(10);
 const STOP_PATIENCE: Duration = Duration::from_secs(10);
@@ -31,7 +31,7 @@ pub fn run_in_foreground(config_file: &Path, log_file: Option<&Path>) -> Result<
 
 pub fn run_in_background(config_file: &Path, log_file: &Path) -> Result<()> {
     // Mistakes in the config are easier to see here than in the log file.
-    service::load(config_file)?;
+    config::load(config_file)?;
     let mut child = spawn_detached(config_file, log_file)?;
     let deadline = Instant::now() + START_PATIENCE;
     while Instant::now() < deadline {

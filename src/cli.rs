@@ -54,6 +54,17 @@ Print something to use elsewhere, changing nothing:
   --version                          Print the version
   --help                             Show this text";
 
+const WINDOWS_NOTE: &str = "
+
+On Windows a tunnel cannot be opened yet: run, down, reload, status and ping only say so.
+There is no launchd either. Everything else works.";
+
+/// The usage text, with what is different on this system.
+pub fn usage() -> String {
+    let note = if cfg!(windows) { WINDOWS_NOTE } else { "" };
+    format!("{USAGE}{note}")
+}
+
 const DEFAULT_SERVICE_LOG: &str = "/var/log/culvert-vpn.log";
 const DEFAULT_DEVICE_COUNT: u32 = 2;
 

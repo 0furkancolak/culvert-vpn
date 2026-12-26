@@ -3,12 +3,14 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::cli::{Command, USAGE, completions};
-use crate::config::PeerConfig;
+use crate::cli::{Command, completions, usage};
+use crate::config::{PeerConfig, load};
 use crate::endpoint::Endpoint;
+use crate::ip_net::join;
 use crate::keys;
-use crate::service::{join, load};
 
+#[cfg_attr(unix, path = "commands/control/unix.rs")]
+#[cfg_attr(windows, path = "commands/control/windows.rs")]
 mod control;
 mod devices;
 mod inspect;
@@ -42,7 +44,7 @@ pub fn execute(command: Command) -> Result<()> {
         Command::Stop { interface } => control::stop(interface.as_deref()),
         Command::Reload { interface } => control::reload(interface.as_deref()),
         Command::Version => print_result(concat!("culvert-vpn ", env!("CARGO_PKG_VERSION"))),
-        Command::Help => print_result(USAGE),
+        Command::Help => print_result(&usage()),
     }
 }
 

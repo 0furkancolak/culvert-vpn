@@ -14,7 +14,7 @@
 
 ## Ne yapar
 
-- Anahtar çifti üretir. Özel anahtar dosyası `0600` izniyle yazılır, var olan dosyanın üzerine yazılmaz.
+- Anahtar çifti üretir. Özel anahtar dosyası `0600` izniyle (Windows'ta yalnızca sahibine, yöneticilere ve sisteme açık olarak) yazılır, var olan dosyanın üzerine yazılmaz.
 - Sanal ağ arayüzü (TUN) açar, adresini ve rotalarını ayarlar, paketleri şifreleyip karşı cihaza taşır.
 - Karşı cihazın kullanmasına izin verilmeyen kaynak adresleri düşürür.
 - Tekrar gönderilen paketleri ve el sıkışmaları reddeder.
@@ -28,19 +28,34 @@
 
 ## Kurulum
 
+**macOS ve Linux**, [Homebrew](https://brew.sh) ile. Mac paketi Apple Silicon ve Intel işlemcide çalışır:
+
+```sh
+brew install 0furkancolak/tap/culvert-vpn
+```
+
+**Windows**, [Scoop](https://scoop.sh) ile:
+
+```powershell
+scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
+scoop install culvert-vpn
+```
+
+> **Windows'ta tünel henüz açılamaz.** Anahtar ve ayar üretimi, ayar denetimi, WireGuard biçimine çevirme ve QR kod çalışır. `run`, `down`, `reload`, `status` ve `ping` bunu söyleyip hata verir. Üretilen ayar bir Linux veya macOS cihazda ya da `export` ile WireGuard uygulamasında kullanılabilir.
+
 Linux'ta `ip` komutu gerekir, macOS'ta `ifconfig` ve `route` sistemle gelir.
 
-**Paketten:** Yayımlanan sürümler [Releases](https://github.com/0furkancolak/culvert-vpn/releases) sayfasında yer alır. Linux (x86_64) paketi `.tar.gz`, macOS (Apple Silicon) paketi `.zip` biçimindedir. İndirilen dosya yanındaki `SHA256SUMS` ile karşılaştırılabilir:
+**Paketten:** Yayımlanan sürümler [Releases](https://github.com/0furkancolak/culvert-vpn/releases) sayfasında yer alır. Linux (x86_64) paketi `.tar.gz`, macOS (Apple Silicon ve Intel) ve Windows (x86_64) paketleri `.zip` biçimindedir. İndirilen dosya yanındaki `SHA256SUMS` ile karşılaştırılabilir:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS    # macOS'ta: shasum -a 256 --check --ignore-missing SHA256SUMS
-tar -xzf culvert-vpn-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-sudo install culvert-vpn-0.1.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
+tar -xzf culvert-vpn-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+sudo install culvert-vpn-0.1.1-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
 
 macOS'ta `.zip` paketi Finder ile veya `unzip` ile açılabilir. `/usr/local/bin` klasörü yeni bir Mac'te bulunmayabilir, `sudo mkdir -p /usr/local/bin` ile oluşturulabilir.
 
-macOS, Apple tarafından onaylanmamış paketi ilk açılışta engelleyebilir. İzin, Sistem Ayarları içinde Gizlilik ve Güvenlik bölümünden verilebilir.
+Mac paketi imzalı ve Apple onaylıdır. Windows paketi imzasızdır, elle indirilirse Windows ilk açılışta uyarabilir.
 
 **Kaynaktan:** Güncel kararlı Rust gerekir.
 
@@ -180,7 +195,7 @@ Dışa aktarılan dosya özel anahtarı içerir. Ekrana hiçbir zaman yazılmaz,
 
 Bu komutlar yalnızca ekrana yazar, sistemde bir şey değiştirmez:
 
-- `hosts ayar.toml`: cihaz adları için `/etc/hosts` satırları.
+- `hosts ayar.toml`: cihaz adları için `/etc/hosts` satırları (Windows'ta `%SystemRoot%\System32\drivers\etc\hosts`).
 - `launchd ayar.toml`: macOS'ta açılışta başlayan servis tanımı. Kurulum komutları çıktının başında yazar.
 - `completions bash|zsh|fish`: kabuk tamamlama. bash için `eval "$(culvert-vpn completions bash)"`, zsh için `compinit` çağrısından sonra `source <(culvert-vpn completions zsh)` kullanılabilir. macOS ile gelen bash 3.2, bash örneği `source <(...)` biçiminde yazılırsa tamamlamayı yüklemez.
 
@@ -278,10 +293,12 @@ uygulama <- TUN <- izinli IP kontrolü <- boringtun (çözer)  <- UDP <- karşı
 | `src/example.rs`, `src/wireguard.rs` | Yeni cihazların ayarı, WireGuard biçimi |
 | `src/service.rs`, `src/service/` | Çalışan tünel: sinyaller, yeniden okuma, rota nöbeti, adres belleği |
 | `src/doctor.rs`, `src/routes.rs` | Sorun arama, sistemin rotaları |
+| `src/private_files.rs`, `src/private_files/` | Yalnızca sahibinin açabildiği dosyalar, Unix ve Windows sürümleri |
 | `src/launchd.rs`, `src/log.rs` | Servis tanımı, kayıtlar |
 | `src/status.rs`, `src/status/` | Durum bilgisi, soketi, metin çıktısı ve canlı ekran |
 | `src/routing.rs` | İzinli IP tablosu |
-| `src/tunnel.rs`, `src/tunnel/` | Paket döngüsü, karşı cihaz durumu, alan adı çözme, uyku algılama, düşme sayaçları |
+| `src/resolver.rs`, `src/drops.rs` | Alan adı çözme, düşme sayaçları |
+| `src/tunnel.rs`, `src/tunnel/` | Paket döngüsü, karşı cihaz durumu, uyku algılama |
 | `src/tun.rs`, `src/tun/` | `TunDevice` arabirimi, Linux ve macOS sürümleri |
 
 ## Hız
@@ -315,7 +332,9 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 - **macOS'ta gerçek tünel arayüzü (`utun`) hiç açılmadı.** Arayüze adres veren ve rota ekleyip silen `ifconfig` ve `route` komutları da root istediği için çalıştırılmadı. Yani tünelin macOS'ta trafik taşıdığı bilinmiyor.
 - macOS 27.3 (Apple M4) üzerinde root istemeyen kısım denendi: testler (yerel UDP üzerinden el sıkışma ve paket yolu dahil), anahtar ve ayar komutları, root olmadan başlatınca çıkan hata, `doctor` (çalışan tünel olmadan) ve kabuk tamamlama. Rotaları okuyan kısım bu Mac'in kendi rotalarıyla çalıştırıldı. `utun` paket biçimi yalnızca soket çiftiyle sınandı. `run`, `down`, `reload`, `ping` ve arka planda çalışma, gerçek arayüz istediği için denenmedi.
 - Gerçek iki cihaz arasında, NAT arkasında ve internet üzerinden denenmedi. Gerçek TUN denemeleri tek bir Linux makinesindeki ağ ad alanları arasında yapıldı.
+- Mac paketinin Intel tarafı Rosetta ile denendi, gerçek bir Intel Mac'te denenmedi.
 - `launchd` çıktısı macOS'ta kurulup denenmedi, yalnızca geçerli bir plist olduğu `plutil` ile denetlendi. MTU ölçümü Mac'te yalnızca 1500 baytlık yolu olan IPv4 adresleriyle denendi, macOS'ta IPv6 için ölçüm yapılmaz.
+- Windows'ta testler GitHub'ın Windows Server 2022 makinesinde koşar, program elle kullanılmadı. MTU ölçümü ve kabuk tamamlama orada denenmedi, IPv6 için MTU ölçülmez.
 - QR kod bir telefonla değil `zbarimg` ile okundu.
 - Bilgisayarın gerçekten uykuya geçip uyanması denenmedi. Uyku, testlerde sahte saatle ve gerçek arayüzde süreci duraklatıp (`SIGSTOP`) sürdürerek denendi.
 - Alan adı gerçek bir DNS sunucusuyla denenmedi. Sistem çözücüsü `/etc/hosts` dosyasındaki adla, adres değişikliği testlerde sahte çözücüyle denendi.
@@ -335,7 +354,8 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 - `doctor` arada paketleri sessizce atan bir güvenlik duvarını kesin olarak ayırt edemez. Karşı cihaz ping'e kapalıysa MTU ölçülemez.
 - `status` yalnızca o anki durumu gösterir, geçmiş tutmaz. Yanıt vermeyen tünel için uyarı yazıp diğerlerini gösterir.
 - Paketler tek iş parçacığında işlenir.
-- Windows desteklenmez.
+- **Windows'ta tünel açılamaz.** Bunun için Wintun sürücüsü (`wintun.dll`) ve yönetici hakkı gerekir, ikisi de henüz programa eklenmedi. `run`, `down`, `reload`, `status`, `ping` ve `--log-file` bu yüzden kullanılamaz, `doctor` bunu sorun olarak yazar ve kalan denetimleri yapar. `launchd` macOS'a özeldir, Windows'ta hata verir.
+- Windows'ta anahtar dosyası NTFS gibi izin tutan bir diskte durmalıdır. İzin tutmayan diskteki (örneğin exFAT) anahtar, başkalarına açık sayılıp reddedilir.
 
 ## Lisans
 

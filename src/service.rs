@@ -9,13 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
-use boringtun::x25519::{PublicKey, StaticSecret};
+use boringtun::x25519::PublicKey;
 use nix::libc;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-use crate::config::{Config, InterfaceConfig, reject_own_key};
-use crate::ip_net::IpNet;
+use crate::config::{Config, InterfaceConfig, load};
+use crate::ip_net::join;
 use crate::status::server::StatusServer;
 use crate::tun::SystemTun;
 use crate::tunnel::{Environment, Tunnel};
@@ -29,15 +29,6 @@ use memory::EndpointMemory;
 use route_watch::RouteWatch;
 
 const MEMORY_INTERVAL: Duration = Duration::from_secs(1);
-
-/// Reads a config and its keys, and checks everything that needs no interface.
-pub fn load(config_file: &Path) -> Result<(Config, StaticSecret)> {
-    let config = Config::load(config_file)?;
-    let private_key =
-        keys::load_private_key(&config.interface.private_key_file).context("cannot use private_key_file")?;
-    reject_own_key(&config.peers, &keys::public_key_of(&private_key))?;
-    Ok((config, private_key))
-}
 
 pub fn run(config_file: &Path) -> Result<()> {
     let (config, private_key) = load(config_file)?;
@@ -76,10 +67,6 @@ pub fn run(config_file: &Path) -> Result<()> {
     service.memory.save(&tunnel.learned_endpoints());
     log::line("stopped");
     Ok(())
-}
-
-pub fn join(networks: &[IpNet]) -> String {
-    networks.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
 }
 
 struct Service {

@@ -18,6 +18,23 @@ fd77::/64 dev culvert0 proto kernel metric 256 pref medium
     assert_eq!(parse::linux(output), expected);
 }
 
+#[test]
+fn windows_routes_are_read() {
+    let output = "0.0.0.0/0 Ethernet 2\r\n10.7.0.0/24 Ethernet 2\r\nfe80::/64 Wi-Fi\r\n\r\n";
+    let expected =
+        [route("0.0.0.0/0", "Ethernet 2"), route("10.7.0.0/24", "Ethernet 2"), route("fe80::/64", "Wi-Fi")];
+    assert_eq!(parse::windows(output), expected);
+}
+
+/// Get-NetRoute and its format are checked with the real routes of the machine.
+#[cfg(windows)]
+#[test]
+fn the_routes_of_this_machine_are_listed() {
+    let routes = list().unwrap();
+    assert!(!routes.is_empty());
+    assert!(routes.iter().all(|route| !route.network.address().is_loopback()), "{routes:?}");
+}
+
 /// The formats of `netstat` on macOS 27.3, with other addresses.
 #[test]
 fn macos_routes_are_read() {

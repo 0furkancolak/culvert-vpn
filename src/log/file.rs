@@ -1,13 +1,34 @@
+use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
+
+use super::timestamp::Timestamp;
 
 const OWNER_ONLY: u32 = 0o600;
 /// The file is renamed to `<name>.1` at this size, so at most twice as much is kept.
 const MAX_SIZE: u64 = 5 * 1024 * 1024;
+
+static LOG_FILE: OnceLock<Mutex<LogFile>> = OnceLock::new();
+
+/// Sends all further lines to a file instead of stderr.
+pub fn write_to(path: PathBuf) -> Result<()> {
+    let file = LogFile::open(path)?;
+    LOG_FILE.set(Mutex::new(file)).map_err(|_| anyhow!("the log file is already set"))
+}
+
+/// Returns false if no log file was chosen.
+pub fn append_line(message: &impl Display) -> bool {
+    let Some(file) = LOG_FILE.get() else { return false };
+    let line = format!("{} {message}\n", Timestamp(SystemTime::now()));
+    file.lock().unwrap_or_else(PoisonError::into_inner).append(&line);
+    true
+}
 
 pub struct LogFile {
     path: PathBuf,

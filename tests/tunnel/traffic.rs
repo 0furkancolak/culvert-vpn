@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use crate::support::*;
 use culvert_vpn::config::PeerConfig;
+use culvert_vpn::drops::DropReason;
 use culvert_vpn::keys::{self, SharedKey};
 use culvert_vpn::routing::PeerId;
-use culvert_vpn::tunnel::{DropReason, Environment, Tunnel};
+use culvert_vpn::tunnel::{Environment, Tunnel};
 
 const ALICE_IP: [u8; 4] = [10, 7, 0, 1];
 const BOB_IP: [u8; 4] = [10, 7, 0, 2];

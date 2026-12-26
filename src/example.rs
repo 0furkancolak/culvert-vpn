@@ -2,10 +2,9 @@
 //!
 //! The devices form a star. The first one has a known address and all others connect to it.
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::ops::RangeInclusive;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -15,12 +14,12 @@ use crate::config::Config;
 use crate::endpoint::Endpoint;
 use crate::ip_net::IpNet;
 use crate::keys::{self, SharedKey};
+use crate::private_files;
 
 pub mod networks;
 
 pub const CONFIG_FILE: &str = "culvert.toml";
 pub const KEY_FILE: &str = "private.key";
-const OWNER_ONLY: u32 = 0o700;
 /// The system chooses a free port.
 const ANY_PORT: u16 = 0;
 const DEVICE_COUNT: RangeInclusive<u32> = 2..=100;
@@ -162,10 +161,7 @@ pub fn write_device(
 }
 
 fn create_private_directory(path: &Path) -> Result<()> {
-    DirBuilder::new()
-        .mode(OWNER_ONLY)
-        .create(path)
-        .with_context(|| format!("cannot create {}", path.display()))
+    private_files::create_directory(path).with_context(|| format!("cannot create {}", path.display()))
 }
 
 /// What the other devices know about the first one.

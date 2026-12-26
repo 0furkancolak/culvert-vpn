@@ -134,5 +134,9 @@ impl fmt::Display for IpNet {
     }
 }
 
+pub fn join(networks: &[IpNet]) -> String {
+    networks.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+}
+
 #[cfg(test)]
 mod tests;

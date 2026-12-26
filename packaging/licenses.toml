@@ -7,3 +7,8 @@
 crates = ["boringtun *"]
 notice = "Copyright (c) 2019 Cloudflare, Inc. All rights reserved."
 source = "https://github.com/cloudflare/boringtun LICENSE.md"
+
+[[holder]]
+crates = ["windows *", "windows-*", "windows_*"]
+notice = "Copyright (c) Microsoft Corporation."
+source = "https://github.com/microsoft/windows-rs license-mit"

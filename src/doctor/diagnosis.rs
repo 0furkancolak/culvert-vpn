@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::Finding;
+use crate::drops::DropReason;
 use crate::status::PeerStatus;
-use crate::tunnel::DropReason;
 
 /// What usually causes a kind of dropped packet.
 const EXPLANATIONS: [(DropReason, &str); 4] = [

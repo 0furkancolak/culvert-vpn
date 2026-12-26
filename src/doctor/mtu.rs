@@ -73,26 +73,39 @@ fn largest_passing(smallest: u16, largest: u16, mut passes: impl FnMut(u16) -> b
 /// Sends one packet of `size` bytes that must not be split on its way.
 fn answers_ping(address: IpAddr, size: u16) -> bool {
     let payload = (size - ip_header(address) - ICMP_HEADER).to_string();
-    let Some((program, options)) = ping_command(address) else { return false };
-    Command::new(program)
+    let Some(options) = ping_options(address) else { return false };
+    Command::new("ping")
         .args(options)
-        .args(["-n", "-c", "1", "-s", &payload, &address.to_string()])
+        .args([&payload, &address.to_string()])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .output()
+        .is_ok_and(|output| output.status.success() && has_reply(&output.stdout))
 }
 
+/// The `ping` of Windows also succeeds when a router answers that it cannot reach the address. Only
+/// a real reply has this field, in every language of Windows.
+fn has_reply(output: &[u8]) -> bool {
+    !cfg!(windows) || String::from_utf8_lossy(output).contains("TTL=")
+}
+
+/// The options for a single packet that must not be split. The payload size follows the last one.
+
 #[cfg(target_os = "linux")]
-fn ping_command(_address: IpAddr) -> Option<(&'static str, &'static [&'static str])> {
-    Some(("ping", &["-W", "1", "-M", "do"]))
+fn ping_options(_address: IpAddr) -> Option<&'static [&'static str]> {
+    Some(&["-W", "1", "-M", "do", "-n", "-c", "1", "-s"])
 }
 
 /// The IPv6 `ping` of macOS cannot forbid splitting in a way that reports the result.
 #[cfg(target_os = "macos")]
-fn ping_command(address: IpAddr) -> Option<(&'static str, &'static [&'static str])> {
-    address.is_ipv4().then_some(("ping", &["-t", "1", "-D"]))
+fn ping_options(address: IpAddr) -> Option<&'static [&'static str]> {
+    address.is_ipv4().then_some(&["-t", "1", "-D", "-n", "-c", "1", "-s"])
+}
+
+/// The `ping` of Windows forbids splitting only for IPv4.
+#[cfg(windows)]
+fn ping_options(address: IpAddr) -> Option<&'static [&'static str]> {
+    address.is_ipv4().then_some(&["-n", "1", "-w", "1000", "-f", "-l"])
 }
 
 #[cfg(test)]

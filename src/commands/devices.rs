@@ -9,12 +9,11 @@ use zeroize::Zeroizing;
 
 use super::print_result;
 use crate::cli::{ExportFormat, Ipv6Choice, NetworkRequest};
-use crate::config::Config;
+use crate::config::{Config, load};
 use crate::endpoint::Endpoint;
 use crate::example::{self, CONFIG_FILE, Plan, networks};
 use crate::ip_net::IpNet;
 use crate::routes::{self, Route, find_overlap};
-use crate::service::load;
 use crate::{config, keys, launchd, log, wireguard};
 
 const IPV4_BY_DEFAULT: &str = "10.77.0.0/24";
@@ -31,7 +30,16 @@ pub fn create_network(request: NetworkRequest) -> Result<()> {
     if names.len() > 2 {
         sections.push(FORWARDING_NOTE.to_owned());
     }
-    print_result(&sections.join("\n\n"))
+    print_instructions(&sections.join("\n\n"))
+}
+
+/// Prints what to do next, for the devices that can do it.
+fn print_instructions(text: &str) -> Result<()> {
+    print_result(text)?;
+    if cfg!(windows) {
+        print_result("\nThe sudo commands are for Linux and macOS, Windows cannot open a tunnel yet.")?;
+    }
+    Ok(())
 }
 
 const FORWARDING_NOTE: &str = "\
@@ -106,7 +114,7 @@ pub fn import(source: &Path, folder: &Path) -> Result<()> {
         log::line(format_args!("ignored, not supported here: {}", import.ignored.join(", ")));
     }
     let config_file = folder.join(CONFIG_FILE);
-    print_result(&format!("Created {0}\nRun it with: sudo culvert-vpn run {0}", config_file.display()))
+    print_instructions(&format!("Created {0}\nRun it with: sudo culvert-vpn run {0}", config_file.display()))
 }
 
 pub fn export(config_file: &Path, target: &Path, format: ExportFormat) -> Result<()> {
@@ -146,6 +154,7 @@ pub fn print_hosts(config_file: &Path) -> Result<()> {
 }
 
 pub fn print_launchd_service(config_file: &Path, log_file: &Path) -> Result<()> {
+    ensure!(!cfg!(windows), "launchd is part of macOS, so there is no service definition on Windows");
     load(config_file)?;
     let program = std::env::current_exe().context("cannot find this program's own file")?;
     print_result(&launchd::property_list(&program, &config_file.canonicalize()?, &path::absolute(log_file)?))
@@ -156,7 +165,7 @@ pub fn add_device(config_file: &Path, folder: &Path, endpoint: &Endpoint) -> Res
     let text = config::read_limited(config_file)?;
     let own_key = keys::public_key_of(&private_key);
     let addition = example::create_addition(&text, &own_key, endpoint, folder)?;
-    print_result(&format!(
+    print_instructions(&format!(
         "{}\n\nADD THIS TO {} ON THIS DEVICE, then run: sudo culvert-vpn reload\n\n{}",
         copy_instructions(&addition.device.name, folder),
         config_file.display(),

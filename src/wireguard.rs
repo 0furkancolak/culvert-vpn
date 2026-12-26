@@ -163,7 +163,7 @@ pub fn export(config: &Config, private_key: &StaticSecret) -> Zeroizing<String> 
     let mut text = Zeroizing::new(format!(
         "[Interface]\nPrivateKey = {}\nAddress = {}\nMTU = {}\n",
         *keys::encode_secret(&Zeroizing::new(private_key.to_bytes())),
-        crate::service::join(&interface.addresses),
+        crate::ip_net::join(&interface.addresses),
         interface.mtu
     ));
     if interface.listen.port() != 0 {
@@ -184,7 +184,7 @@ fn export_peer(peer: &PeerConfig) -> Zeroizing<String> {
     if let Some(key) = &peer.preshared_key {
         text.push_str(&format!("PresharedKey = {}\n", *keys::encode_secret(&Zeroizing::new(key.to_bytes()))));
     }
-    text.push_str(&format!("AllowedIPs = {}\n", crate::service::join(&peer.allowed_ips)));
+    text.push_str(&format!("AllowedIPs = {}\n", crate::ip_net::join(&peer.allowed_ips)));
     if let Some(endpoint) = &peer.endpoint {
         text.push_str(&format!("Endpoint = {endpoint}\n"));
     }

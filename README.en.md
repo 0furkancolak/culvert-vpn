@@ -22,19 +22,34 @@ No cryptography is written here. Cloudflare's [`boringtun`](https://github.com/c
 
 ## Install
 
+**macOS and Linux**, with [Homebrew](https://brew.sh). The Mac package runs on Apple Silicon and Intel:
+
+```sh
+brew install 0furkancolak/tap/culvert-vpn
+```
+
+**Windows**, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
+scoop install culvert-vpn
+```
+
+> **A tunnel cannot be opened on Windows yet.** Creating keys and configs, checking them, and converting to and from WireGuard configs with QR codes work. `run`, `down`, `reload`, `status` and `ping` say so and fail. The configs can be used on a Linux or macOS device, or in the WireGuard app after `export`.
+
 Linux needs the `ip` command. macOS has everything it needs.
 
-**From a package:** published versions are on the [Releases](https://github.com/0furkancolak/culvert-vpn/releases) page, for Linux (x86_64) and macOS (Apple Silicon).
+**From a package:** published versions are on the [Releases](https://github.com/0furkancolak/culvert-vpn/releases) page, for Linux (x86_64), macOS (Apple Silicon and Intel) and Windows (x86_64).
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS    # on macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
-tar -xzf culvert-vpn-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-sudo install culvert-vpn-0.1.0-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
+tar -xzf culvert-vpn-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+sudo install culvert-vpn-0.1.1-x86_64-unknown-linux-gnu/culvert-vpn /usr/local/bin/
 ```
 
 On macOS, open the `.zip` with Finder or `unzip`. A new Mac may not have `/usr/local/bin`, `sudo mkdir -p /usr/local/bin` creates it.
 
-macOS may block a package that Apple has not checked. You can allow it in System Settings under Privacy & Security.
+The Mac package is signed and approved by Apple. The Windows package is not signed, so Windows may warn when a copy downloaded by hand is opened.
 
 **From source,** with a current stable Rust:
 
@@ -72,18 +87,21 @@ sudo culvert-vpn export vpn/phone/culvert.toml phone.svg --qr
 culvert-vpn --help
 ```
 
-The exported file and the QR code contain the private key. They are written to a new file that only its owner can read, never to the screen.
+The exported file and the QR code contain the private key. They are written to a new file that only its owner can read (on Windows also the administrators and the system), never to the screen.
 
 ## Limits
 
 - **The real tunnel interface (`utun`) was never opened on macOS**, so it is not known whether the tunnel carries traffic there. Only what needs no root was tried, on macOS 27.3, Apple M4: the tests (with the handshake and packets over local UDP), the key and config commands, the error without root, `doctor` without a running tunnel, reading the routes, and shell completion.
 - Not tried between two real devices, behind NAT or over the internet. The tests with real interfaces ran between network namespaces on one Linux machine. IPv6 inside the tunnel was tried by hand in a Linux virtual machine.
+- The Intel half of the Mac package was tried with Rosetta, not on a real Intel Mac.
 - No NAT hole punching and no relay: at least one device must be reachable from the others. Further devices talk to each other through the first one, which must forward packets.
 - Sending all traffic through the tunnel (`0.0.0.0/0`) is not supported.
 - A more specific route of the system wins over the tunnel. The program warns about it, but that traffic **leaves unencrypted**.
 - `reload` changes only the `[[peer]]` sections.
 - Packets are handled by one thread, about 1 Gbit/s in a test on one machine.
-- No Windows support.
+- **No tunnel on Windows.** It needs the Wintun driver (`wintun.dll`) and administrator rights, and neither is part of the program yet. `run`, `down`, `reload`, `status`, `ping` and `--log-file` cannot be used there, `doctor` reports it as a problem and makes its other checks, and `launchd` is refused because it belongs to macOS.
+- On Windows the tests run on a Windows Server 2022 machine of GitHub, but nobody has used the program by hand. Measuring the MTU and shell completion were not tried there, and the MTU is not measured for IPv6.
+- On Windows a key must be on a disk that stores permissions, such as NTFS. On others, such as exFAT, it counts as open to everybody and is refused.
 
 The [Turkish README](README.md) has the settings, the measurements and the complete list.
 

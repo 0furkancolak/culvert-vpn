@@ -237,7 +237,10 @@ fn preshared_key_is_loaded_from_a_private_file_and_never_shown() {
     assert!(config.peers[0].preshared_key.is_some());
     assert!(!format!("{config:?}").contains(secret.trim()));
 
-    std::fs::set_permissions(&key_file, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    crate::private_files::tests::share_with_everyone(&key_file);
     let message = format!("{:#}", Config::load(&config_file).unwrap_err());
-    assert!(message.contains("preshared_key_file") && message.contains("chmod 600"), "{message}");
+    assert!(
+        message.contains("preshared_key_file") && message.contains(crate::private_files::HOW_TO_FIX),
+        "{message}"
+    );
 }

@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.0 (not released yet)
+## 0.1.1
+
+- The Mac package also runs on Macs with an Intel processor.
+- Package for Windows (x86_64) for keys, configs and QR codes. It cannot open a tunnel yet.
+- Installation with Homebrew and Scoop.
+
+## 0.1.0
 
 First version.
 

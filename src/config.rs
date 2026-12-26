@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, ensure};
-use boringtun::x25519::PublicKey;
+use boringtun::x25519::{PublicKey, StaticSecret};
 use serde::{Deserialize, Deserializer};
 
 use crate::endpoint::{Endpoint, check_address};
@@ -257,6 +257,15 @@ fn hide_quoted_value(message: &str) -> String {
         (Some(open), Some(close)) if open < close => format!("{}...{}", &message[..=open], &message[close..]),
         _ => message.to_owned(),
     }
+}
+
+/// Reads a config and its keys, and checks everything that needs no interface.
+pub fn load(config_file: &Path) -> Result<(Config, StaticSecret)> {
+    let config = Config::load(config_file)?;
+    let private_key =
+        keys::load_private_key(&config.interface.private_key_file).context("cannot use private_key_file")?;
+    reject_own_key(&config.peers, &keys::public_key_of(&private_key))?;
+    Ok((config, private_key))
 }
 
 #[cfg(test)]

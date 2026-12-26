@@ -1,7 +1,6 @@
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, ensure};
@@ -11,9 +10,9 @@ use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Deserializer};
 use zeroize::Zeroizing;
 
+use crate::private_files;
+
 const KEY_LENGTH: usize = 32;
-const PRIVATE_KEY_MODE: u32 = 0o600;
-const GROUP_AND_OTHER_BITS: u32 = 0o077;
 const MAX_KEY_FILE_SIZE: u64 = 1024;
 const SHORT_NAME_LENGTH: usize = 8;
 
@@ -76,12 +75,7 @@ pub fn encode_secret(bytes: &Zeroizing<[u8; KEY_LENGTH]>) -> Zeroizing<String> {
 
 /// Writes a text that only the owner may read to a new file.
 pub fn save_secret_text(path: &Path, text: &str) -> Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(PRIVATE_KEY_MODE)
-        .open(path)
-        .context("cannot create the file")?;
+    let mut file = private_files::create_file(path).context("cannot create the file")?;
     writeln!(file, "{}", text.trim_end()).and_then(|()| file.sync_all()).with_context(|| {
         // A half-written file would block the next attempt, and it holds no usable key.
         let _ = fs::remove_file(path);
@@ -100,10 +94,10 @@ pub fn load_shared_key(path: &Path) -> Result<SharedKey> {
 /// Errors leave the path out, because it may be a key put in the wrong place.
 fn load_secret(path: &Path, kind: &str) -> Result<Zeroizing<[u8; KEY_LENGTH]>> {
     let file = File::open(path).with_context(|| format!("cannot open the {kind} file"))?;
-    let mode = file.metadata()?.permissions().mode();
     ensure!(
-        mode & GROUP_AND_OTHER_BITS == 0,
-        "the {kind} file is accessible by other users, fix it with chmod 600"
+        !private_files::is_open_to_others(&file)?,
+        "the {kind} file is accessible by other users, fix it with {}",
+        private_files::HOW_TO_FIX
     );
     let mut text = Zeroizing::new(String::new());
     file.take(MAX_KEY_FILE_SIZE)

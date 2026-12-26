@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use tempfile::TempDir;
 
 use super::*;
+use crate::private_files::HOW_TO_FIX;
+use crate::private_files::tests::share_with_everyone;
 
 fn key_path() -> (TempDir, PathBuf) {
     let directory = tempfile::tempdir().unwrap();
@@ -10,9 +12,8 @@ fn key_path() -> (TempDir, PathBuf) {
     (directory, path)
 }
 
-fn write_with_mode(path: &Path, text: &str, mode: u32) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+fn write_private(path: &Path, text: &str) {
+    private_files::create_file(path).unwrap().write_all(text.as_bytes()).unwrap();
 }
 
 #[test]
@@ -21,8 +22,7 @@ fn saved_key_is_private_and_loads_back() {
     let key = generate();
     save_private_key(&path, &key).unwrap();
 
-    let mode = fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, PRIVATE_KEY_MODE);
+    assert!(!private_files::is_open_to_others(&File::open(&path).unwrap()).unwrap());
     assert_eq!(load_private_key(&path).unwrap().to_bytes(), key.to_bytes());
 }
 
@@ -38,9 +38,9 @@ fn existing_file_is_not_overwritten() {
 fn key_readable_by_others_is_refused() {
     let (_directory, path) = key_path();
     save_private_key(&path, &generate()).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    share_with_everyone(&path);
     let message = load_private_key(&path).err().unwrap().to_string();
-    assert!(message.contains("chmod 600"), "{message}");
+    assert!(message.contains(HOW_TO_FIX), "{message}");
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn malformed_key_files_are_refused_without_showing_their_content() {
     let too_long = BASE64_STANDARD.encode([7; 2000]);
     for text in ["", "not base64!", &too_short, &too_long] {
         let (_directory, path) = key_path();
-        write_with_mode(&path, text, PRIVATE_KEY_MODE);
+        write_private(&path, text);
         let message = format!("{:#}", load_private_key(&path).err().unwrap());
         assert!(text.is_empty() || !message.contains(text), "{message}");
     }
@@ -66,7 +66,7 @@ fn matches_the_rfc_7748_key_pair() {
     let private_key = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
     let public_key = "hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=";
     let (_directory, path) = key_path();
-    write_with_mode(&path, private_key, PRIVATE_KEY_MODE);
+    write_private(&path, private_key);
     let loaded = load_private_key(&path).unwrap();
     assert_eq!(encode_public_key(&public_key_of(&loaded)), public_key);
 }
