@@ -90,7 +90,6 @@ fn has_reply(output: &[u8]) -> bool {
 }
 
 /// The options for a single packet that must not be split. The payload size follows the last one.
-
 #[cfg(target_os = "linux")]
 fn ping_options(_address: IpAddr) -> Option<&'static [&'static str]> {
     Some(&["-W", "1", "-M", "do", "-n", "-c", "1", "-s"])

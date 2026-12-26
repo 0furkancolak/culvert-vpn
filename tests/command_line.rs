@@ -325,7 +325,7 @@ fn everything_that_needs_a_tunnel_says_that_windows_has_none_yet() {
     let directory = tempfile::tempdir().unwrap();
     let vpn = |arguments: &[&str]| culvert_vpn(arguments, directory.path());
     let created = vpn(&["init", "home", "192.0.2.1:7000"]);
-    assert!(text(&created.stdout).contains("Windows cannot open a tunnel yet"));
+    assert!(text(&created.stderr).contains("Windows cannot open a tunnel yet"));
 
     let config = "home/first/culvert.toml";
     let commands: [&[&str]; 9] = [

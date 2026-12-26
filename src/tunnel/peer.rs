@@ -9,10 +9,10 @@ use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
 
 use super::DropReason;
-use super::resolver::{Lookup, LookupResult, NameLookup};
 use crate::config::PeerConfig;
 use crate::endpoint::Endpoint;
 use crate::keys::SharedKey;
+use crate::resolver::{Lookup, LookupResult, NameLookup};
 use crate::status::PeerStatus;
 use crate::{keys, log};
 

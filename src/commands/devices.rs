@@ -37,7 +37,8 @@ pub fn create_network(request: NetworkRequest) -> Result<()> {
 fn print_instructions(text: &str) -> Result<()> {
     print_result(text)?;
     if cfg!(windows) {
-        print_result("\nThe sudo commands are for Linux and macOS, Windows cannot open a tunnel yet.")?;
+        // Not on stdout, where the lines to paste into a config come last.
+        log::line("note: the sudo commands are for Linux and macOS, Windows cannot open a tunnel yet");
     }
     Ok(())
 }
