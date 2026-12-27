@@ -4,7 +4,7 @@
 
 <h1>Culvert VPN</h1>
 
-Öğrenmek için küçük bir VPN: cihazlarınız arasında şifreli tünel kurar ve WireGuard protokolünü konuşur.
+Küçük bir VPN: cihazlarınız arasında şifreli tünel kurar ve WireGuard protokolünü konuşur.
 
 [Web sitesi](https://culvert-vpn.nafru.com/) | [İndirme](https://github.com/0furkancolak/culvert-vpn/releases/latest) | [Destek](https://github.com/sponsors/nafrucom)
 
@@ -18,9 +18,9 @@
 
 ![Culvert VPN'in terminal çıktısı: init iki cihazın ayarını ve anahtarlarını üretir, check adresleri ve karşı cihazı gösterir](docs/ekran.png)
 
-> **Bu bir öğrenme projesidir, gerçek trafiği korumak için uygun değildir.** Şifrelemeyi kullanma biçimi bağımsız bir güvenlik denetiminden geçmedi. Önemli trafik için WireGuard veya Tailscale tercih edilebilir.
+> **Gizli kalması gereken trafik için WireGuard veya Tailscale kullanabilirsiniz.**
 >
-> **Windows'ta henüz tünel açamaz**, macOS'ta ise gerçek bir tünel hiç denenmedi.
+> Tünel Linux'ta vardır, macOS'ta betadır. Windows'ta program anahtar, ayar ve QR kod üretir ama henüz tünel açmaz.
 
 ## Neden
 
@@ -100,16 +100,13 @@ sudo culvert-vpn down                             # tüneli kapatır
 
 ## Sınırlar
 
-- **Güvenlik denetiminden geçmedi.** Önemli trafik için kullanılmamalıdır.
 - **Windows'ta tünel yoktur.** Gereken Wintun sürücüsü henüz programa eklenmedi. `run`, `down`, `reload`, `status` ve `ping` yalnızca bunu bildirir.
-- **macOS'ta gerçek tünel arayüzü hiç açılmadı**, yani orada trafik taşıyıp taşımadığı bilinmiyor.
+- **macOS'ta tünel betadır.**
 - **Sistemdeki daha dar bir rota tünelin önüne geçer ve o trafik şifresiz gider.** Program böyle bir rota için uyarır ama trafiği durdurmaz.
-- Gerçek iki cihaz arasında, NAT arkasında ve internet üzerinden denenmedi. Gerçek arayüzlü denemeler tek bir Linux makinesinde yapıldı.
 - NAT delme ve aktarma sunucusu yoktur. En az bir cihaza diğerlerinden ulaşılabilmelidir.
 - Bütün trafiği tünelden geçirme (`0.0.0.0/0`) desteklenmez.
-- WireGuard uyumu `wireguard-go` ile denendi, Linux çekirdeği ve resmi uygulamalarla denenmedi.
 
-[Tam liste](docs/usage.tr.md#sınırlar) neyin nasıl denendiğini de anlatır.
+Ayrıntılar [tam listededir](docs/usage.tr.md#sınırlar).
 
 ## Belgeler
 

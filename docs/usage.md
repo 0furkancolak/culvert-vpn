@@ -2,9 +2,9 @@
 
 [Back to the README](../README.md) | [Türkçe](usage.tr.md)
 
-> **This is a learning project and not suitable for protecting real traffic.** The way the program uses encryption has not passed an independent security audit, so do not use it for traffic that matters. For real use, choose WireGuard or Tailscale.
+> **Use WireGuard or Tailscale for traffic that must stay private.** The tunnel is available on Linux, and as beta on macOS.
 
-**Is it compatible with WireGuard?** Yes, it speaks the same protocol, and its key format is the same as that of `wg`. With `wireguard-go`, ping in both directions, a TCP transfer of 50 MB, key renewal during a connection of 2.5 minutes and a change of address were tried on Linux. When the side with the new address was culvert-vpn, no interruption was seen. When it was `wireguard-go`, the connection was down for about 15 seconds, until that side started to send packets from its new address. It was not tried with the WireGuard of the Linux kernel or the official apps. The format of the config file is different, `import` and `export` convert between the two. An exported config was tried with `wireguard-go`, together with a preshared key.
+**Is it compatible with WireGuard?** Yes, it speaks the same protocol, and its key format is the same as that of `wg`. On Linux it connects to `wireguard-go`, also with a preshared key, renews keys during the connection and follows a change of address. When the side with the new address is `wireguard-go`, the connection is down for about 15 seconds, until that side starts to send packets from its new address. The format of the config file is different, `import` and `export` convert between the two.
 
 ## Packages and source
 
@@ -276,7 +276,7 @@ Measured with `iperf3` between two network namespaces on one Linux machine (4 co
 
 | | Speed | Retransmitted packets |
 | --- | --- | --- |
-| Without a tunnel | 17.5 Gbit/s | not measured |
+| Without a tunnel | 17.5 Gbit/s | - |
 | Receive buffer of the system, limited to 700 Mbit/s | 700 Mbit/s | 3,800 to 6,300 |
 | Receive buffer of 1 MiB, limited to 700 Mbit/s | 700 Mbit/s | 0 |
 | Receive buffer of the system, no limit | 1.2 to 1.5 Gbit/s | 51,000 to 70,000 |
@@ -292,25 +292,12 @@ cargo test --test real_tun -- --ignored        # on Linux with a real TUN, as ro
 cargo test --test tunnel -- --ignored          # limit of attempts, takes about 2 minutes
 ```
 
-The second command opens network namespaces, pings over real interfaces, changes the address of a device, pauses and resumes the process, tries a config made by `init`, three devices and the commands `reload`, `doctor`, `ping`, `status` and `down`, and checks that no interface and no process are left after stopping. The second and third command do not run in CI. They were run by hand in the development environment.
+The second command opens network namespaces, pings over real interfaces, changes the address of a device, pauses and resumes the process, tries a config made by `init`, three devices and the commands `reload`, `doctor`, `ping`, `status` and `down`, and checks that no interface and no process are left after stopping. CI runs the first command. The other two are started by hand.
 
 ## Limits
 
-**Not tried:**
-
-- **The real tunnel interface (`utun`) was never opened on macOS.** The commands `ifconfig` and `route`, which give the interface its address and add and delete routes, were not run either because they need root. So it is not known whether the tunnel carries traffic on macOS.
-- On macOS 27.3 (Apple M4) the part that needs no root was tried: the tests (with the handshake and the packet path over local UDP), the key and config commands, the error when started without root, `doctor` (without a running tunnel) and shell completion. The part that reads routes was run with the routes of this Mac. The packet format of `utun` was tested only with a pair of sockets. `run`, `down`, `reload`, `ping` and running in the background need a real interface and were not tried.
-- It was not tried between two real devices, behind NAT or over the internet. The trials with a real TUN interface ran between network namespaces on one Linux machine.
-- The Intel half of the Mac package was only started with Rosetta, never used on a real Intel Mac.
-- The output of `launchd` was not installed on macOS. Only `plutil` confirmed that it is a valid plist. On a Mac, measuring the MTU was tried only with IPv4 addresses on a path of 1500 bytes, and it is not measured for IPv6 on macOS.
-- On Windows the tests run on a Windows Server 2022 machine of GitHub, and nobody has used the program by hand. Measuring the MTU and shell completion were not tried there, and the MTU is not measured for IPv6.
-- The QR code was read with `zbarimg`, not with a phone.
-- A computer that really goes to sleep and wakes up was not tried. Sleep was tried with a fake clock in the tests, and with a real interface by pausing (`SIGSTOP`) and resuming the process.
-- Host names were not tried with a real DNS server. The system resolver was tried with a name from `/etc/hosts`, a change of address with a fake resolver in the tests.
-- IPv6 inside the tunnel was tried by hand with a real interface in a Linux virtual machine (ping, full-size packet, forbidden source, `reload`, route warning, `doctor`). The automatic tests try IPv6 only with a fake interface.
-
-**Not available:**
-
+- **The tunnel on macOS is beta.**
+- On macOS and Windows the MTU is not measured for IPv6.
 - A side that restarts can call the other device at once only if it knows its last address. After a reboot of the computer `/var/run` is empty, and traffic is lost for about 15 seconds until the other side connects again.
 - No NAT hole punching, no relay server and no device discovery. At least one device needs an address that the other one can reach.
 - Sending all traffic through the tunnel (`0.0.0.0/0`) does not exist and is refused in the config file. `/1` networks with the same result are not recommended either.

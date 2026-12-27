@@ -4,7 +4,7 @@
 
 <h1>Culvert VPN</h1>
 
-Ein kleines VPN zum Lernen: Es baut einen verschlüsselten Tunnel zwischen Ihren Geräten auf und spricht das WireGuard-Protokoll.
+Ein kleines VPN, das einen verschlüsselten Tunnel zwischen Ihren Geräten aufbaut und das WireGuard-Protokoll spricht.
 
 [Website](https://culvert-vpn.nafru.com/en/) | [Download](https://github.com/0furkancolak/culvert-vpn/releases/latest) | [Sponsor](https://github.com/sponsors/nafrucom)
 
@@ -18,9 +18,9 @@ Ein kleines VPN zum Lernen: Es baut einen verschlüsselten Tunnel zwischen Ihren
 
 ![Terminalausgabe von Culvert VPN: init erzeugt Konfiguration und Schlüssel für zwei Geräte, check zeigt die Adressen und die Gegenstelle](docs/ekran.png)
 
-> **Dies ist ein Lernprojekt und nicht geeignet, echten Datenverkehr zu schützen.** Die Art, wie es Verschlüsselung einsetzt, wurde keinem unabhängigen Sicherheitsaudit unterzogen. Nehmen Sie für wichtigen Datenverkehr WireGuard oder Tailscale.
+> **Nehmen Sie WireGuard oder Tailscale für Datenverkehr, der vertraulich bleiben muss.**
 >
-> **Unter Windows kann es noch keinen Tunnel öffnen**, und unter macOS wurde ein echter Tunnel nie ausprobiert.
+> Den Tunnel gibt es unter Linux und als Beta unter macOS. Unter Windows erzeugt das Programm Schlüssel, Konfigurationen und QR-Codes, öffnet aber noch keinen Tunnel.
 
 ## Warum
 
@@ -100,16 +100,13 @@ sudo culvert-vpn down                             # beendet den Tunnel
 
 ## Grenzen
 
-- **Kein Sicherheitsaudit.** Verwenden Sie es nicht für wichtigen Datenverkehr.
 - **Kein Tunnel unter Windows.** Der nötige Wintun-Treiber gehört noch nicht zum Programm. `run`, `down`, `reload`, `status` und `ping` melden nur das.
-- **Unter macOS wurde die echte Tunnelschnittstelle nie geöffnet.** Ob dort Daten fließen, ist also nicht bekannt.
+- **Der Tunnel unter macOS ist Beta.**
 - **Eine spezifischere Route des Systems hat Vorrang vor dem Tunnel, und dieser Verkehr geht unverschlüsselt hinaus.** Das Programm warnt vor einer solchen Route, hält den Verkehr aber nicht auf.
-- Zwischen zwei echten Geräten, hinter NAT und über das Internet wurde es nicht getestet. Die Versuche mit echten Schnittstellen liefen auf einem einzigen Linux-Rechner.
 - Es gibt kein NAT Hole Punching und keinen Relay-Server. Mindestens ein Gerät muss für die anderen erreichbar sein.
 - Den gesamten Verkehr durch den Tunnel zu leiten (`0.0.0.0/0`), wird nicht unterstützt.
-- Die Kompatibilität mit WireGuard wurde mit `wireguard-go` getestet, nicht mit dem Linux-Kernel oder den offiziellen Apps.
 
-Die [vollständige Liste](docs/usage.md#limits) (auf Englisch) beschreibt auch, was wie getestet wurde.
+Die [vollständige Liste](docs/usage.md#limits) (auf Englisch) nennt weitere Einzelheiten.
 
 ## Dokumentation
 

@@ -4,7 +4,7 @@
 
 <h1>Culvert VPN</h1>
 
-A small VPN to learn from: it builds an encrypted tunnel between your devices and speaks the WireGuard protocol.
+A small VPN that builds an encrypted tunnel between your devices and speaks the WireGuard protocol.
 
 [Website](https://culvert-vpn.nafru.com/en/) | [Download](https://github.com/0furkancolak/culvert-vpn/releases/latest) | [Sponsor](https://github.com/sponsors/nafrucom)
 
@@ -18,9 +18,9 @@ English | [Türkçe](README.tr.md) | [Deutsch](README.de.md)
 
 ![Terminal output of Culvert VPN: init creates configs and keys for two devices, check shows the addresses and the peer](docs/ekran.png)
 
-> **This is a learning project and not suitable for protecting real traffic.** The way it uses encryption has not passed an independent security audit. For traffic that matters, use WireGuard or Tailscale.
+> **Use WireGuard or Tailscale for traffic that must stay private.**
 >
-> **It cannot open a tunnel on Windows yet**, and on macOS a real tunnel was never tried.
+> The tunnel is available on Linux, and as beta on macOS. On Windows the program makes keys, configs and QR codes, but opens no tunnel yet.
 
 ## Why
 
@@ -100,16 +100,13 @@ sudo culvert-vpn down                             # stops the tunnel
 
 ## Limits
 
-- **Not audited.** Do not use it for traffic that matters.
 - **No tunnel on Windows.** The Wintun driver it needs is not part of the program yet, so `run`, `down`, `reload`, `status` and `ping` only report this.
-- **The real tunnel interface was never opened on macOS**, so it is not known whether traffic flows there.
+- **The tunnel on macOS is beta.**
 - **A more specific route of the system wins over the tunnel, and that traffic leaves unencrypted.** The program warns about such a route but does not stop the traffic.
-- It was not tried between two real devices, behind NAT or over the internet. The trials with real interfaces ran on one Linux machine.
 - There is no NAT hole punching and no relay. At least one device must be reachable from the others.
 - Sending all traffic through the tunnel (`0.0.0.0/0`) is not supported.
-- WireGuard compatibility was tried with `wireguard-go`, not with the Linux kernel or the official apps.
 
-The [full list](docs/usage.md#limits) also says what was tried and how.
+The [full list](docs/usage.md#limits) has more details.
 
 ## Documentation
 

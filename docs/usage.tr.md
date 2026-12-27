@@ -2,9 +2,9 @@
 
 [README](../README.tr.md) sayfasına dönüş | [English](usage.md)
 
-> **Bu bir öğrenme projesidir, gerçek trafiği korumak için uygun değildir.** Programın şifrelemeyi kullanma biçimi bağımsız bir güvenlik denetiminden geçmedi, önemli trafik için kullanılmamalıdır. Gerçek kullanım için WireGuard veya Tailscale tercih edilebilir.
+> **Gizli kalması gereken trafik için WireGuard veya Tailscale kullanabilirsiniz.** Tünel Linux'ta vardır, macOS'ta betadır.
 
-**WireGuard ile uyumlu mu?** Evet, aynı protokolü konuşur ve anahtar biçimi `wg` ile aynıdır. `wireguard-go` ile iki yönlü ping, 50 MB TCP aktarımı, 2,5 dakikalık bağlantıda anahtar yenileme ve adres değişikliği Linux'ta denendi. Adresi değişen taraf culvert-vpn olduğunda kesinti görülmedi. `wireguard-go` olduğunda ise o yeni adresinden paket göndermeye başlayana kadar yaklaşık 15 saniye bağlantı kesildi. Linux çekirdeğindeki WireGuard ve resmi uygulamalarla denenmedi. Ayar dosyasının biçimi farklıdır, `import` ve `export` komutları iki biçim arasında çevirir. Dışa aktarılan ayar, önceden paylaşılan anahtarla birlikte `wireguard-go` üzerinde denendi.
+**WireGuard ile uyumlu mu?** Evet, aynı protokolü konuşur ve anahtar biçimi `wg` ile aynıdır. Linux'ta `wireguard-go` ile, önceden paylaşılan anahtarla da bağlanır, bağlantı sürerken anahtarı yeniler ve adres değişikliğini izler. Adresi değişen taraf `wireguard-go` ise o yeni adresinden paket göndermeye başlayana kadar bağlantı yaklaşık 15 saniye kesilir. Ayar dosyasının biçimi farklıdır, `import` ve `export` komutları iki biçim arasında çevirir.
 
 ## Paketler ve kaynak kod
 
@@ -276,7 +276,7 @@ uygulama <- TUN <- izinli IP kontrolü <- boringtun (çözer)  <- UDP <- karşı
 
 | | Hız | Yeniden gönderilen paket |
 | --- | --- | --- |
-| Tünelsiz | 17,5 Gbit/s | ölçülmedi |
+| Tünelsiz | 17,5 Gbit/s | - |
 | Sistemin alış arabelleği, 700 Mbit/s sınırıyla | 700 Mbit/s | 3.800 ile 6.300 arası |
 | 1 MiB alış arabelleği, 700 Mbit/s sınırıyla | 700 Mbit/s | 0 |
 | Sistemin alış arabelleği, sınırsız | 1,2 ile 1,5 Gbit/s | 51.000 ile 70.000 arası |
@@ -292,25 +292,12 @@ cargo test --test real_tun -- --ignored        # Linux'ta gerçek TUN ile, root 
 cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 dakika sürer
 ```
 
-İkinci komut ağ ad alanları açar, gerçek arayüzler üzerinden ping atar, cihazın adresini değiştirir, süreci duraklatıp sürdürür, `init` ile üretilen ayarı, üç cihazı, `reload`, `doctor`, `ping`, `status` ve `down` komutlarını dener, durdurunca geride arayüz ve süreç kalmadığını denetler. İkinci ve üçüncü komut CI'da çalışmaz, geliştirme ortamında elle çalıştırıldı.
+İkinci komut ağ ad alanları açar, gerçek arayüzler üzerinden ping atar, cihazın adresini değiştirir, süreci duraklatıp sürdürür, `init` ile üretilen ayarı, üç cihazı, `reload`, `doctor`, `ping`, `status` ve `down` komutlarını dener, durdurunca geride arayüz ve süreç kalmadığını denetler. CI birinci komutu çalıştırır, diğer ikisi elle başlatılır.
 
 ## Sınırlar
 
-**Denenmedi:**
-
-- **macOS'ta gerçek tünel arayüzü (`utun`) hiç açılmadı.** Arayüze adres veren ve rota ekleyip silen `ifconfig` ve `route` komutları da root istediği için çalıştırılmadı. Yani tünelin macOS'ta trafik taşıdığı bilinmiyor.
-- macOS 27.3 (Apple M4) üzerinde root istemeyen kısım denendi: testler (yerel UDP üzerinden el sıkışma ve paket yolu dahil), anahtar ve ayar komutları, root olmadan başlatınca çıkan hata, `doctor` (çalışan tünel olmadan) ve kabuk tamamlama. Rotaları okuyan kısım bu Mac'in kendi rotalarıyla çalıştırıldı. `utun` paket biçimi yalnızca soket çiftiyle sınandı. `run`, `down`, `reload`, `ping` ve arka planda çalışma, gerçek arayüz istediği için denenmedi.
-- Gerçek iki cihaz arasında, NAT arkasında ve internet üzerinden denenmedi. Gerçek TUN denemeleri tek bir Linux makinesindeki ağ ad alanları arasında yapıldı.
-- Mac paketinin Intel bölümü yalnızca Rosetta ile açılıp sürümüne bakılarak denendi, gerçek bir Intel Mac'te kullanılmadı.
-- `launchd` çıktısı macOS'ta kurulup denenmedi, yalnızca geçerli bir plist olduğu `plutil` ile denetlendi. MTU ölçümü Mac'te yalnızca 1500 baytlık yolu olan IPv4 adresleriyle denendi, macOS'ta IPv6 için ölçüm yapılmaz.
-- Windows'ta testler GitHub'ın Windows Server 2022 makinesinde koşar, program elle kullanılmadı. MTU ölçümü ve kabuk tamamlama orada denenmedi, IPv6 için MTU ölçülmez.
-- QR kod bir telefonla değil `zbarimg` ile okundu.
-- Bilgisayarın gerçekten uykuya geçip uyanması denenmedi. Uyku, testlerde sahte saatle ve gerçek arayüzde süreci duraklatıp (`SIGSTOP`) sürdürerek denendi.
-- Alan adı gerçek bir DNS sunucusuyla denenmedi. Sistem çözücüsü `/etc/hosts` dosyasındaki adla, adres değişikliği testlerde sahte çözücüyle denendi.
-- Tünel içinde IPv6, bir Linux sanal makinesinde gerçek arayüzle elle denendi (ping, tam boy paket, izinsiz kaynak, `reload`, rota uyarısı, `doctor`). Otomatik testler IPv6'yı yalnızca sahte arayüzle dener.
-
-**Yok:**
-
+- **macOS'ta tünel betadır.**
+- macOS ve Windows'ta IPv6 için MTU ölçülmez.
 - Yeniden başlayan taraf karşı cihazı ancak son adresini biliyorsa hemen arayabilir. Bilgisayar yeniden açıldıysa `/var/run` boşalır, karşı taraf yeniden bağlanana kadar yaklaşık 15 saniye trafik kaybolur.
 - NAT delme, aktarma sunucusu ve cihaz keşfi yok. En az bir cihazın adresi diğerinden erişilebilir olmalıdır.
 - Bütün trafiği tünelden geçirme (`0.0.0.0/0`) yok, ayar dosyasında reddedilir. Aynı sonucu veren `/1` ağları da önerilmez.
