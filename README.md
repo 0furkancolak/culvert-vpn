@@ -20,7 +20,7 @@ English | [Türkçe](README.tr.md) | [Deutsch](README.de.md)
 
 > **Use WireGuard or Tailscale for traffic that must stay private.**
 >
-> The tunnel is available on Linux, and as beta on macOS. On Windows the program makes keys, configs and QR codes, but opens no tunnel yet.
+> The tunnel is available on Linux and macOS. On Windows the program makes keys, configs and QR codes, but opens no tunnel yet.
 
 ## Why
 
@@ -101,7 +101,6 @@ sudo culvert-vpn down                             # stops the tunnel
 ## Limits
 
 - **No tunnel on Windows.** The Wintun driver it needs is not part of the program yet, so `run`, `down`, `reload`, `status` and `ping` only report this.
-- **The tunnel on macOS is beta.**
 - **A more specific route of the system wins over the tunnel, and that traffic leaves unencrypted.** The program warns about such a route but does not stop the traffic.
 - There is no NAT hole punching and no relay. At least one device must be reachable from the others.
 - Sending all traffic through the tunnel (`0.0.0.0/0`) is not supported.

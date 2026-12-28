@@ -2,7 +2,7 @@
 
 [README](../README.tr.md) sayfasına dönüş | [English](usage.md)
 
-> **Gizli kalması gereken trafik için WireGuard veya Tailscale kullanabilirsiniz.** Tünel Linux'ta vardır, macOS'ta betadır.
+> **Gizli kalması gereken trafik için WireGuard veya Tailscale kullanabilirsiniz.** Tünel Linux'ta ve macOS'ta vardır.
 
 **WireGuard ile uyumlu mu?** Evet, aynı protokolü konuşur ve anahtar biçimi `wg` ile aynıdır. Linux'ta `wireguard-go` ile, önceden paylaşılan anahtarla da bağlanır, bağlantı sürerken anahtarı yeniler ve adres değişikliğini izler. Adresi değişen taraf `wireguard-go` ise o yeni adresinden paket göndermeye başlayana kadar bağlantı yaklaşık 15 saniye kesilir. Ayar dosyasının biçimi farklıdır, `import` ve `export` komutları iki biçim arasında çevirir.
 
@@ -296,7 +296,6 @@ cargo test --test tunnel -- --ignored          # deneme sınırı, yaklaşık 2 
 
 ## Sınırlar
 
-- **macOS'ta tünel betadır.**
 - macOS ve Windows'ta IPv6 için MTU ölçülmez.
 - Yeniden başlayan taraf karşı cihazı ancak son adresini biliyorsa hemen arayabilir. Bilgisayar yeniden açıldıysa `/var/run` boşalır, karşı taraf yeniden bağlanana kadar yaklaşık 15 saniye trafik kaybolur.
 - NAT delme, aktarma sunucusu ve cihaz keşfi yok. En az bir cihazın adresi diğerinden erişilebilir olmalıdır.

@@ -20,7 +20,7 @@ Ein kleines VPN, das einen verschlüsselten Tunnel zwischen Ihren Geräten aufba
 
 > **Nehmen Sie WireGuard oder Tailscale für Datenverkehr, der vertraulich bleiben muss.**
 >
-> Den Tunnel gibt es unter Linux und als Beta unter macOS. Unter Windows erzeugt das Programm Schlüssel, Konfigurationen und QR-Codes, öffnet aber noch keinen Tunnel.
+> Den Tunnel gibt es unter Linux und macOS. Unter Windows erzeugt das Programm Schlüssel, Konfigurationen und QR-Codes, öffnet aber noch keinen Tunnel.
 
 ## Warum
 
@@ -101,7 +101,6 @@ sudo culvert-vpn down                             # beendet den Tunnel
 ## Grenzen
 
 - **Kein Tunnel unter Windows.** Der nötige Wintun-Treiber gehört noch nicht zum Programm. `run`, `down`, `reload`, `status` und `ping` melden nur das.
-- **Der Tunnel unter macOS ist Beta.**
 - **Eine spezifischere Route des Systems hat Vorrang vor dem Tunnel, und dieser Verkehr geht unverschlüsselt hinaus.** Das Programm warnt vor einer solchen Route, hält den Verkehr aber nicht auf.
 - Es gibt kein NAT Hole Punching und keinen Relay-Server. Mindestens ein Gerät muss für die anderen erreichbar sein.
 - Den gesamten Verkehr durch den Tunnel zu leiten (`0.0.0.0/0`), wird nicht unterstützt.

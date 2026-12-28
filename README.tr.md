@@ -20,7 +20,7 @@ Küçük bir VPN: cihazlarınız arasında şifreli tünel kurar ve WireGuard pr
 
 > **Gizli kalması gereken trafik için WireGuard veya Tailscale kullanabilirsiniz.**
 >
-> Tünel Linux'ta vardır, macOS'ta betadır. Windows'ta program anahtar, ayar ve QR kod üretir ama henüz tünel açmaz.
+> Tünel Linux'ta ve macOS'ta vardır. Windows'ta program anahtar, ayar ve QR kod üretir ama henüz tünel açmaz.
 
 ## Neden
 
@@ -101,7 +101,6 @@ sudo culvert-vpn down                             # tüneli kapatır
 ## Sınırlar
 
 - **Windows'ta tünel yoktur.** Gereken Wintun sürücüsü henüz programa eklenmedi. `run`, `down`, `reload`, `status` ve `ping` yalnızca bunu bildirir.
-- **macOS'ta tünel betadır.**
 - **Sistemdeki daha dar bir rota tünelin önüne geçer ve o trafik şifresiz gider.** Program böyle bir rota için uyarır ama trafiği durdurmaz.
 - NAT delme ve aktarma sunucusu yoktur. En az bir cihaza diğerlerinden ulaşılabilmelidir.
 - Bütün trafiği tünelden geçirme (`0.0.0.0/0`) desteklenmez.

@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md) | [Türkçe](usage.tr.md)
 
-> **Use WireGuard or Tailscale for traffic that must stay private.** The tunnel is available on Linux, and as beta on macOS.
+> **Use WireGuard or Tailscale for traffic that must stay private.** The tunnel is available on Linux and macOS.
 
 **Is it compatible with WireGuard?** Yes, it speaks the same protocol, and its key format is the same as that of `wg`. On Linux it connects to `wireguard-go`, also with a preshared key, renews keys during the connection and follows a change of address. When the side with the new address is `wireguard-go`, the connection is down for about 15 seconds, until that side starts to send packets from its new address. The format of the config file is different, `import` and `export` convert between the two.
 
@@ -296,7 +296,6 @@ The second command opens network namespaces, pings over real interfaces, changes
 
 ## Limits
 
-- **The tunnel on macOS is beta.**
 - On macOS and Windows the MTU is not measured for IPv6.
 - A side that restarts can call the other device at once only if it knows its last address. After a reboot of the computer `/var/run` is empty, and traffic is lost for about 15 seconds until the other side connects again.
 - No NAT hole punching, no relay server and no device discovery. At least one device needs an address that the other one can reach.
